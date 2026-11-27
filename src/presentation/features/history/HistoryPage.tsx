@@ -59,15 +59,16 @@ export function HistoryPage() {
             <CardTitle icon={FileText} title={isLoading ? 'Đang tải lịch sử...' : 'Caption events đã lưu'} />
             <div className="table-wrap">
               <table>
-                <thead><tr><th>#</th><th>Phiên</th><th>Thời gian</th><th>Sự kiện</th><th>Trạng thái caption</th><th>Nội dung</th><th>Nguồn</th></tr></thead>
+                <thead><tr><th>#</th><th>Phiên</th><th>Thời gian</th><th>Người</th><th>Sự kiện</th><th>Trạng thái caption</th><th>Nội dung</th><th>Nguồn</th></tr></thead>
                 <tbody>
                   {filtered.map((event, index) => (
                     <tr key={event.id}>
                       <td>{index + 1}</td>
                       <td className="linkish">{event.sessionId.slice(0, 8)}</td>
                       <td>{event.timestamp}</td>
+                      <td>{event.subjectTrackId ?? 'Toàn cảnh'}</td>
                       <td>{event.action}</td>
-                      <td><Pill tone={event.captionDecision === 'WITHDRAW' ? 'amber' : event.captionDecision === 'REVISE' ? 'blue' : event.captionDecision === 'WAIT' ? 'gray' : 'green'}>{event.captionDecision ?? event.decision}</Pill></td>
+                      <td><Pill tone={event.captionDecision === 'WITHDRAW' ? 'amber' : event.captionDecision === 'REVISE' ? 'blue' : event.captionDecision === 'WAIT' ? 'gray' : 'green'}>{event.segmentStatus ? event.action : event.captionDecision ?? event.decision}</Pill></td>
                       <td>{event.message}</td>
                       <td>{event.source}</td>
                     </tr>

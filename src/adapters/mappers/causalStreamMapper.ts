@@ -1,4 +1,5 @@
 import type { AnalysisSession, Decision, ModelInfo, PredictionEvent, SystemStatus } from '@/domain/entities/analysis';
+import { segmentLabels } from '@/domain/entities/analysis';
 import type { CaptionEventDto, ModelInfoDto, PredictionDto, SessionDto, SystemStatusDto } from '@/adapters/api/contracts';
 
 const captionLabels = {
@@ -21,6 +22,17 @@ const formatTimestamp = (timestampMs: number): string => {
   return `${minutes}:${seconds}`;
 };
 
+const formatRangeEndpoint = (ms: number): string => {
+  const fraction = ms % 1_000;
+  return formatTimestamp(ms) + (fraction ? '.' + String(fraction).padStart(3, '0').replace(/0+$/, '') : '');
+};
+
+export const formatEventTimestamp = (
+  timestampMs: number, startMs?: number | null, endMs?: number | null,
+): string => startMs == null || endMs == null
+  ? formatTimestamp(timestampMs)
+  : `${formatRangeEndpoint(startMs)}–${formatRangeEndpoint(endMs)}`;
+
 export const causalStreamMapper = {
   session(dto: SessionDto): AnalysisSession {
     return {
@@ -29,6 +41,8 @@ export const causalStreamMapper = {
       mode: dto.mode,
       status: dto.status,
       modelVersion: dto.model_version,
+      modelId: dto.model_id ?? null,
+      frameIntervalMs: dto.frame_interval_ms ?? 500,
       isDemo: dto.is_demo,
       createdAt: dto.created_at,
       startedAt: dto.started_at,
@@ -43,17 +57,25 @@ export const causalStreamMapper = {
     return {
       id: dto.event_id,
       sessionId: dto.session_id,
-      timestamp: formatTimestamp(dto.timestamp_ms),
+      timestamp: formatEventTimestamp(dto.timestamp_ms, dto.start_ms, dto.end_ms),
       seconds: dto.timestamp_ms / 1000,
-      action,
+      startMs: dto.start_ms,
+      endMs: dto.end_ms,
+      segmentStatus: dto.segment_status,
+      action: dto.event_type ? ({ micro_step: 'Bước phân tích', scene_popup: 'Cảnh mới', chapter_summary: 'Tóm tắt chương' }[dto.event_type] ?? dto.event_type) : dto.segment_status ? segmentLabels[dto.segment_status] : action,
       actionEn,
-      confidence: null,
+      confidence: typeof dto.event_payload?.confidence === 'number' ? dto.event_payload.confidence : null,
       inferenceMs: dto.inference_ms ?? null,
       decision: captionDecisionToUi(dto.decision),
       captionDecision: dto.decision,
-      message: dto.text ?? (dto.decision === 'WITHDRAW' ? 'Mô tả trước đó đã được thu hồi.' : '-'),
+      message: dto.text ?? (dto.segment_status ? segmentLabels[dto.segment_status]
+        : dto.decision === 'WITHDRAW' ? 'Mô tả trước đó đã được thu hồi.' : '-'),
       source: dto.is_demo ? 'Backend Demo' : 'Backend',
-      description: `Sự kiện ${dto.decision} từ ${dto.model_version}.`,
+      description: `Sự kiện ${dto.event_type ?? dto.decision} từ ${dto.model_version}.`,
+      subjectTrackId: dto.subject_track_id ?? null,
+      subjectGeneration: dto.subject_generation ?? null,
+      eventType: dto.event_type ?? null,
+      analysisPayload: dto.event_payload ?? null,
     };
   },
 

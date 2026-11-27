@@ -10,7 +10,7 @@ export function LiveMetricsPanel({ metrics }: { metrics: LiveMetrics }) {
       <CardTitle icon={Gauge} title="Chất lượng luồng LIVE" />
       <InfoRows rows={[
         ['Frame đã xác nhận', String(metrics.acknowledgedFrames)],
-        ['Frame bỏ qua khi quá tải', String(metrics.droppedFrames)],
+        ['Ảnh mẫu bỏ qua khi quá tải', String(metrics.droppedFrames)],
         ['Frame đang chờ', String(metrics.queueDepth)],
         ['Số lần kết nối lại', String(metrics.reconnects)],
         ['Chờ trong FE', milliseconds(metrics.queueWaitMs)],

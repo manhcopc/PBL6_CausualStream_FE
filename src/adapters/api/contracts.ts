@@ -1,3 +1,4 @@
+import type { SegmentStatus } from '@/domain/entities/analysis';
 import type { BackendSessionStatus, CaptionDecision } from '@/domain/entities/analysis';
 
 export interface SessionDto {
@@ -6,6 +7,8 @@ export interface SessionDto {
   mode: 'DEMO' | 'LIVE';
   status: BackendSessionStatus;
   model_version: string;
+  model_id?: string | null;
+  frame_interval_ms?: number;
   is_demo: boolean;
   created_at: string;
   started_at: string | null;
@@ -21,13 +24,20 @@ export interface CaptionEventDto {
   session_id: string;
   event_index: number;
   timestamp_ms: number;
+  start_ms?: number | null;
+  end_ms?: number | null;
+  segment_status?: SegmentStatus | null;
   decision: CaptionDecision;
   text: string | null;
   model_version: string;
   is_demo: boolean;
   inference_ms?: number | null;
   is_mock?: boolean;
+  subject_track_id?: string | null;
+  subject_generation?: number | null;
   created_at: string | null;
+  event_type?: string | null;
+  event_payload?: Record<string, unknown> | null;
 }
 
 export interface CaptionEventListDto { items: CaptionEventDto[]; total: number; limit: number; offset: number }
@@ -63,13 +73,22 @@ export interface SystemStatusDto {
   active_sessions: number;
 }
 
-export interface StreamFrameDto {
-  type: 'frame';
+interface StreamInputBaseDto {
   stream_id: string;
   frame_index: number;
   timestamp_ms: number;
+}
+
+export interface StreamFrameDto extends StreamInputBaseDto {
+  type: 'frame';
   image_b64: string;
 }
+
+export interface StreamFlushDto extends StreamInputBaseDto {
+  type: 'flush';
+}
+
+export type StreamInputDto = StreamFrameDto | StreamFlushDto;
 
 export interface StreamCaptionDto {
   type: 'caption';
@@ -77,11 +96,22 @@ export interface StreamCaptionDto {
   event_id: string;
   start_ms: number;
   end_ms: number;
-  caption: string;
+  caption: string | null;
+  segment_status?: SegmentStatus | null;
   model_id: string;
   inference_ms: number | null;
   processing_delay_ms: number | null;
   is_mock: boolean;
+  subject_track_id?: string | null;
+  subject_generation?: number | null;
+}
+
+export interface StreamSegmentBatchDto {
+  type: 'segment_batch';
+  stream_id: string;
+  frame_index: number;
+  timestamp_ms: number;
+  segments: StreamCaptionDto[];
 }
 
 export interface StreamNoEventDto {
@@ -89,6 +119,40 @@ export interface StreamNoEventDto {
   stream_id: string;
   frame_index: number;
   timestamp_ms: number;
+  subject_track_id?: string | null;
+  subject_generation?: number | null;
+  caption_status?: 'unknown' | null;
+}
+
+export interface DetectedPersonDto {
+  track_id: string;
+  generation: number;
+  bbox: [number, number, number, number];
+  bbox_timestamp_ms: number;
+}
+
+export interface StreamObservationDto {
+  type: 'observation';
+  stream_id: string;
+  frame_index: number;
+  timestamp_ms: number;
+  persons: DetectedPersonDto[];
+  number_of_persons_detected: number;
+  caption: StreamCaptionDto | null;
+}
+
+export interface StreamAnalysisEventDto {
+  type: 'analysis_event';
+  stream_id: string;
+  frame_index: number;
+  timestamp_ms: number;
+  event_id: string;
+  event_type: 'micro_step' | 'scene_popup' | 'chapter_summary';
+  model_id: string;
+  start_ms: number;
+  end_ms: number;
+  caption: string | null;
+  payload: Record<string, unknown>;
 }
 
 export interface StreamErrorDto {
@@ -98,4 +162,4 @@ export interface StreamErrorDto {
   details: Record<string, unknown> | null;
 }
 
-export type StreamResponseDto = StreamCaptionDto | StreamNoEventDto | StreamErrorDto;
+export type StreamResponseDto = StreamCaptionDto | StreamSegmentBatchDto | StreamNoEventDto | StreamObservationDto | StreamErrorDto;

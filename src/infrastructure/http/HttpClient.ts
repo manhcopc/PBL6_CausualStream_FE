@@ -20,9 +20,9 @@ export class HttpClient {
     private readonly timeoutMs: number,
   ) {}
 
-  public async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  public async request<T>(path: string, init: RequestInit = {}, timeoutMs = this.timeoutMs): Promise<T> {
     const timeoutController = new AbortController();
-    const timeoutId = window.setTimeout(() => timeoutController.abort(), this.timeoutMs);
+    const timeoutId = window.setTimeout(() => timeoutController.abort(), timeoutMs);
     const signal = init.signal
       ? AbortSignal.any([init.signal, timeoutController.signal])
       : timeoutController.signal;

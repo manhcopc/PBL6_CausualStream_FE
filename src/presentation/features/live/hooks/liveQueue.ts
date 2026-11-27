@@ -1,17 +1,19 @@
-import type { StreamFrameDto } from '@/adapters/api/contracts';
+import type { StreamInputDto } from '@/adapters/api/contracts';
 
 export interface QueuedFrame {
-  frame: StreamFrameDto;
+  frame: StreamInputDto;
   capturedAt: number;
 }
 
 const MAX_QUEUED_FRAMES = 12;
 const RECOVERY_WINDOW_FRAMES = 4;
 
-export function enqueueLiveFrame(queue: QueuedFrame[], item: QueuedFrame): number {
+export function enqueueLiveFrame(
+  queue: QueuedFrame[], item: QueuedFrame, backlogLimit?: number,
+): number {
   queue.push(item);
-  if (queue.length <= MAX_QUEUED_FRAMES) return 0;
-  const dropped = queue.length - RECOVERY_WINDOW_FRAMES;
+  if (queue.length <= (backlogLimit ?? MAX_QUEUED_FRAMES)) return 0;
+  const dropped = queue.length - (backlogLimit ?? RECOVERY_WINDOW_FRAMES);
   queue.splice(0, dropped);
   return dropped;
 }

@@ -7,8 +7,8 @@ export class SessionUseCases {
     return this.repository.createDemoSession('cup_interaction', signal);
   }
 
-  public startLive(source: 'CAMERA' | 'VIDEO' = 'CAMERA', signal?: AbortSignal) {
-    return this.repository.createLiveSession(source, signal);
+  public startLive(source: 'CAMERA' | 'VIDEO' = 'CAMERA', modelId?: string, signal?: AbortSignal) {
+    return this.repository.createLiveSession(source, modelId, signal);
   }
 
   public get(sessionId: string, signal?: AbortSignal) {

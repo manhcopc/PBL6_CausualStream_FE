@@ -7,6 +7,7 @@ import {
 } from '@/presentation/components';
 import { useLiveSession } from '@/presentation/features/live/hooks/useLiveSession';
 import { LiveMetricsPanel } from '@/presentation/features/live/LiveMetricsPanel';
+import { ModelPicker } from '@/presentation/features/live/ModelPicker';
 import { exportPredictions } from '@/use-cases/predictions/exportPredictions';
 
 const MAX_VIDEO_SIZE = 500 * 1024 * 1024;
@@ -20,6 +21,7 @@ const formatDuration = (seconds: number): string => {
 
 export function VideoAnalysisPage() {
   const [file, setFile] = useState<File | null>(null);
+  const [modelId, setModelId] = useState('');
   const [url, setUrl] = useState('');
   const [duration, setDuration] = useState('');
   const [fileError, setFileError] = useState('');
@@ -53,7 +55,7 @@ export function VideoAnalysisPage() {
       <PageHeader
         eyebrow="Phân tích video"
         title={<>Phân tích <span>video</span></>}
-        description="Phát video trong trình duyệt và gửi khung hình qua Backend tới model AI theo thời gian thực."
+        description="Phát video trong trình duyệt và lấy mẫu khung hình theo model đã chọn."
         action={<Pill tone={session?.mode === 'LIVE' ? 'green' : 'blue'}>{session?.modelVersion ?? 'Chưa kết nối model'}</Pill>}
       />
       {fileError ? <div className="notice warning">{fileError}</div> : null}
@@ -88,7 +90,7 @@ export function VideoAnalysisPage() {
             ['Thời lượng', duration || 'Chưa xác định'],
             ['Trạng thái', session?.status ?? 'Chưa bắt đầu'],
             ['Mô hình', session?.modelVersion ?? 'Chưa kết nối'],
-            ['Caption đã nhận', String(history.length)],
+            ['Caption đã nhận', String(history.filter((event) => event.captionDecision === 'EMIT').length)],
           ]} />
           {session?.status === 'COMPLETED'
             ? <div className="notice success"><CheckCircle2 /> Phiên đã hoàn tất; caption được lưu trong lịch sử Backend.</div>
@@ -97,6 +99,7 @@ export function VideoAnalysisPage() {
       </div>
       <div className="video-main-grid">
         <Card className="video-preview-card">
+          <ModelPicker value={modelId} onChange={setModelId} disabled={running} />
           {url ? (
             <video
               ref={videoRef}
@@ -108,18 +111,25 @@ export function VideoAnalysisPage() {
             />
           ) : <div className="notice">Chọn video để bắt đầu phiên LIVE.</div>}
           <div className="control-row">
-            <Button icon={Play} onClick={() => start('video', videoRef.current)} disabled={!file || running}>
+            <Button icon={Play} onClick={() => start('video', videoRef.current, modelId)} disabled={!file || !modelId || running}>
               {isConnecting ? 'Đang kết nối...' : 'Bắt đầu phân tích'}
             </Button>
             <Button icon={Square} variant="secondary" onClick={stop} disabled={!running || isConnecting}>Dừng phiên</Button>
             <Button icon={Download} variant="secondary" onClick={() => exportPredictions(history, 'json')} disabled={!history.length}>Xuất JSON</Button>
             <Button icon={Download} variant="secondary" onClick={() => exportPredictions(history, 'csv')} disabled={!history.length}>Xuất CSV</Button>
           </div>
-          <small className="mock-label">Model xử lý bốn khung hình đã quan sát mỗi cửa sổ. Caption xuất hiện khi có kết quả mới.</small>
+          <small className="mock-label">Số khung hình phân tích và loại kết quả phụ thuộc model đã chọn.</small>
         </Card>
         <div className="video-results-stack">
+          <Timeline
+            events={history}
+            activeId={current?.id}
+            showPending={status === 'running' && session?.modelVersion.startsWith('openai:')}
+            onSeek={!running ? (seconds) => {
+              if (videoRef.current) videoRef.current.currentTime = seconds;
+            } : undefined}
+          />
           <PredictionPanel event={current} status={status} />
-          <Timeline events={history} activeId={current?.id} />
         </div>
       </div>
       {session ? <LiveMetricsPanel metrics={metrics} /> : null}

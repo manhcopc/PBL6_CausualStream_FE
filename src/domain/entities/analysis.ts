@@ -3,11 +3,22 @@ export type SessionStatus = 'idle' | 'running' | 'paused' | 'stopped';
 export type CaptionDecision = 'WAIT' | 'EMIT' | 'REVISE' | 'WITHDRAW';
 export type BackendSessionStatus = 'CREATED' | 'ACTIVE' | 'PAUSED' | 'COMPLETED' | 'FAILED';
 
+export type SegmentStatus = 'event' | 'no_event' | 'insufficient_evidence';
+
+export const segmentLabels: Record<SegmentStatus, string> = {
+  event: 'Có sự kiện',
+  no_event: 'Chưa thấy hành động rõ',
+  insufficient_evidence: 'Thiếu ảnh để phân tích',
+};
+
 export type PredictionEvent = {
   id: string;
   sessionId: string;
   timestamp: string;
   seconds: number;
+  startMs?: number | null;
+  endMs?: number | null;
+  segmentStatus?: SegmentStatus | null;
   action: string;
   actionEn: string;
   confidence: number | null;
@@ -17,6 +28,10 @@ export type PredictionEvent = {
   message: string;
   source: string;
   description: string;
+  subjectTrackId?: string | null;
+  subjectGeneration?: number | null;
+  eventType?: string | null;
+  analysisPayload?: Record<string, unknown> | null;
 };
 
 export type AnalysisSession = {
@@ -25,6 +40,8 @@ export type AnalysisSession = {
   mode: 'DEMO' | 'LIVE';
   status: BackendSessionStatus;
   modelVersion: string;
+  modelId: string | null;
+  frameIntervalMs: number;
   isDemo: boolean;
   createdAt: string;
   startedAt: string | null;
@@ -40,6 +57,19 @@ export type ModelInfo = {
   modelVersion: string;
   realModelReady: boolean;
   supportedModes: Array<'DEMO' | 'LIVE'>;
+};
+
+export type ModelCatalogItem = {
+  model_id: string;
+  name: string;
+  available: boolean;
+  loaded: boolean;
+  streaming_ready: boolean;
+  sample_frames: number;
+  frame_interval_ms: number;
+  window_ms: number;
+  inference_interval_ms: number;
+  output_types: string[];
 };
 
 export type SystemStatus = {

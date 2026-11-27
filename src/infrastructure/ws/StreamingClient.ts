@@ -1,7 +1,8 @@
-import type { StreamFrameDto, StreamResponseDto } from '@/adapters/api/contracts';
+import type { StreamAnalysisEventDto, StreamInputDto, StreamObservationDto, StreamResponseDto } from '@/adapters/api/contracts';
 
-const CONNECT_TIMEOUT_MS = 10_000;
-const RESPONSE_TIMEOUT_MS = 60_000;
+const CONNECT_TIMEOUT_MS = 75_000;
+// Full075 may take longer on MPS while the first person window is inferred.
+const RESPONSE_TIMEOUT_MS = 180_000;
 
 export class StreamingError extends Error {
   public constructor(public readonly code: string, message: string) {
@@ -18,7 +19,11 @@ export class StreamingClient {
     timeoutId: number;
   } | null = null;
 
-  public constructor(private readonly baseUrl: string) {}
+  public constructor(
+    private readonly baseUrl: string,
+    private readonly onObservation?: (value: StreamObservationDto) => void,
+    private readonly onAnalysisEvent?: (value: StreamAnalysisEventDto) => void,
+  ) {}
 
   public connect(sessionId: string): Promise<void> {
     return new Promise((resolve, reject) => {
@@ -48,7 +53,7 @@ export class StreamingClient {
     });
   }
 
-  public sendFrame(frame: StreamFrameDto): Promise<StreamResponseDto> {
+  public sendFrame(frame: StreamInputDto): Promise<StreamResponseDto> {
     if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
       return Promise.reject(new StreamingError('STREAM_NOT_OPEN', 'Kết nối streaming chưa sẵn sàng.'));
     }
@@ -75,7 +80,15 @@ export class StreamingClient {
   private handleMessage(raw: string): void {
     if (!this.pending) return;
     try {
-      const response = JSON.parse(raw) as StreamResponseDto;
+      const response = JSON.parse(raw) as StreamResponseDto | StreamAnalysisEventDto;
+      if (response.type === 'analysis_event') {
+        this.onAnalysisEvent?.(response);
+        return;
+      }
+      if (response.type === 'observation') {
+        this.onObservation?.(response);
+        if (!response.caption) return;
+      }
       const pending = this.pending;
       this.pending = null;
       window.clearTimeout(pending.timeoutId);

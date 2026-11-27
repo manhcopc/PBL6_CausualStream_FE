@@ -5,5 +5,5 @@ const wsBaseUrl = apiBaseUrl.replace(/^http:/, 'ws:').replace(/^https:/, 'wss:')
 export const appConfig = {
   apiBaseUrl,
   wsBaseUrl,
-  requestTimeoutMs: 10_000,
+  requestTimeoutMs: 75_000,
 } as const;

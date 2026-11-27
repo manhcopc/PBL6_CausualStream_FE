@@ -1,5 +1,5 @@
 import type { CausalStreamRepository } from '@/domain/interfaces/CausalStreamRepository';
-import type { AnalysisSession, ModelInfo, PredictionEvent, SystemStatus } from '@/domain/entities/analysis';
+import type { AnalysisSession, ModelCatalogItem, ModelInfo, PredictionEvent, SystemStatus } from '@/domain/entities/analysis';
 import type {
   CaptionEventDto,
   CaptionEventListDto,
@@ -24,13 +24,18 @@ export class CausalStreamApiRepository implements CausalStreamRepository {
     return causalStreamMapper.session(dto);
   }
 
-  public async createLiveSession(source: 'CAMERA' | 'VIDEO', signal?: AbortSignal): Promise<AnalysisSession> {
+  public async createLiveSession(source: 'CAMERA' | 'VIDEO', modelId?: string, signal?: AbortSignal): Promise<AnalysisSession> {
     const dto = await this.http.request<SessionDto>('/api/v1/sessions', {
       method: 'POST',
-      body: JSON.stringify({ source, mode: 'LIVE' }),
+      body: JSON.stringify({ source, mode: 'LIVE', model_id: modelId }),
       signal,
-    });
+    }, 190_000);
     return causalStreamMapper.session(dto);
+  }
+
+  public async listModels(signal?: AbortSignal): Promise<ModelCatalogItem[]> {
+    const dto = await this.http.request<{ items: ModelCatalogItem[] }>('/api/v1/models', { signal });
+    return dto.items;
   }
 
   public async getSession(sessionId: string, signal?: AbortSignal): Promise<AnalysisSession> {

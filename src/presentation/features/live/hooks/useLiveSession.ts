@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { StreamCaptionDto, StreamResponseDto } from '@/adapters/api/contracts';
+import type { StreamAnalysisEventDto, StreamCaptionDto, StreamObservationDto, StreamResponseDto } from '@/adapters/api/contracts';
+import { formatEventTimestamp } from '@/adapters/mappers/causalStreamMapper';
+import { segmentLabels } from '@/domain/entities/analysis';
 import type { AnalysisSession, PredictionEvent, SessionStatus } from '@/domain/entities/analysis';
 import { appConfig } from '@/infrastructure/config/appConfig';
 import { ApiError } from '@/infrastructure/http/HttpClient';
@@ -10,7 +12,11 @@ import { enqueueLiveFrame, shouldCompressFrame, type QueuedFrame } from './liveQ
 
 const DEMO_EVENT_COUNT = 4;
 const ADVANCE_DELAY_MS = 1_400;
-const FRAME_INTERVAL_MS = 500;
+const DEFAULT_FRAME_INTERVAL_MS = 500;
+const SAMPLE_POLL_MS = 100;
+const OPENAI_BACKLOG_LIMIT = 24;
+const SCRATCH110K_BACKLOG_LIMIT = 32;
+const PBL6_BACKLOG_LIMIT = 32;
 const MAX_RECONNECT_ATTEMPTS = 6;
 const sessionUseCases = new SessionUseCases(causalStreamRepository);
 
@@ -32,37 +38,80 @@ const initialMetrics: LiveMetrics = {
 };
 
 const errorMessage = (error: unknown): string => {
+  if (error instanceof ApiError && error.code === 'MODEL_BUSY')
+    return 'Một model khác đang có phiên phân tích. Hãy kết thúc phiên đó trước khi chuyển model.';
+  if (error instanceof ApiError && error.code === 'MODEL_NOT_INSTALLED')
+    return 'Model chưa có đủ trọng số trên AI Service.';
   if (error instanceof ApiError) return `${error.message} (${error.code})`;
   if (error instanceof StreamingError) return `${error.message} (${error.code})`;
   return 'Đã xảy ra lỗi ngoài dự kiến.';
 };
 
-const captureFrame = (video: HTMLVideoElement, compressed: boolean): string | null => {
-  if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth) return null;
-  const width = Math.min(video.videoWidth, compressed ? 480 : 640);
-  const height = Math.round((video.videoHeight / video.videoWidth) * width);
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
+const captureFrame = async (
+  video: HTMLVideoElement, canvas: HTMLCanvasElement, compressed: boolean,
+): Promise<string | null> => {
+  if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth || !video.videoHeight) return null;
+  const longestSide = Math.max(video.videoWidth, video.videoHeight);
+  const scale = Math.min(1, (compressed ? 480 : 640) / longestSide);
+  const width = Math.max(1, Math.round(video.videoWidth * scale));
+  const height = Math.max(1, Math.round(video.videoHeight * scale));
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
   const context = canvas.getContext('2d');
   if (!context) return null;
   context.drawImage(video, 0, 0, width, height);
-  return canvas.toDataURL('image/jpeg', compressed ? 0.55 : 0.72).split(',', 2)[1] ?? null;
+  const blob = await new Promise<Blob | null>((resolve) => {
+    canvas.toBlob(resolve, 'image/jpeg', compressed ? 0.55 : 0.72);
+  });
+  if (!blob) return null;
+
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result.split(',', 2)[1] ?? null : null);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
 };
 
 const streamCaptionToEvent = (message: StreamCaptionDto): PredictionEvent => ({
   id: message.event_id,
   sessionId: message.stream_id,
-  timestamp: `${Math.floor(message.end_ms / 60_000).toString().padStart(2, '0')}:${Math.floor((message.end_ms % 60_000) / 1_000).toString().padStart(2, '0')}`,
+  timestamp: formatEventTimestamp(message.end_ms, message.start_ms, message.end_ms),
   seconds: message.end_ms / 1_000,
-  action: 'Phát mô tả mới',
+  startMs: message.start_ms,
+  endMs: message.end_ms,
+  segmentStatus: message.segment_status,
+  action: message.segment_status ? segmentLabels[message.segment_status] : 'Phát mô tả mới',
   actionEn: 'Streaming caption',
   confidence: null,
-  decision: 'SPEAK',
-  captionDecision: 'EMIT',
-  message: message.caption,
+  inferenceMs: message.inference_ms,
+  decision: message.caption === null ? 'WAIT' : 'SPEAK',
+  captionDecision: message.caption === null ? 'WAIT' : 'EMIT',
+  message: message.caption ?? (message.segment_status ? segmentLabels[message.segment_status] : '–'),
   source: message.is_mock ? 'AI Mock' : 'AI Service',
   description: `Sự kiện ${message.start_ms}-${message.end_ms} ms từ ${message.model_id}.`,
+  subjectTrackId: message.subject_track_id ?? null,
+  subjectGeneration: message.subject_generation ?? null,
+});
+
+const streamAnalysisToEvent = (message: StreamAnalysisEventDto): PredictionEvent => ({
+  id: message.event_id,
+  sessionId: message.stream_id,
+  timestamp: formatEventTimestamp(message.end_ms, message.start_ms, message.end_ms),
+  seconds: message.end_ms / 1_000,
+  startMs: message.start_ms,
+  endMs: message.end_ms,
+  action: ({ micro_step: 'Bước phân tích', scene_popup: 'Cảnh mới', chapter_summary: 'Tóm tắt chương' })[message.event_type],
+  actionEn: message.event_type,
+  confidence: typeof message.payload.confidence === 'number' ? message.payload.confidence : null,
+  inferenceMs: typeof message.payload.latency_ms === 'number' ? message.payload.latency_ms : null,
+  decision: message.caption ? 'SPEAK' : 'WAIT',
+  captionDecision: message.caption ? 'EMIT' : 'WAIT',
+  message: message.caption ?? 'Không có mô tả',
+  source: 'AI Service',
+  description: `${message.event_type} từ ${message.model_id}`,
+  eventType: message.event_type,
+  analysisPayload: message.payload,
 });
 
 export function useLiveSession() {
@@ -73,6 +122,8 @@ export function useLiveSession() {
   const [error, setError] = useState('');
   const [isConnecting, setIsConnecting] = useState(false);
   const [metrics, setMetrics] = useState<LiveMetrics>(initialMetrics);
+  const [observation, setObservation] = useState<StreamObservationDto | null>(null);
+  const [unknownSubjects, setUnknownSubjects] = useState<string[]>([]);
   const lastRoundTripRef = useRef<number | null>(null);
   const activeSessionIdRef = useRef<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -81,6 +132,8 @@ export function useLiveSession() {
   const fileVideoRef = useRef(false);
   const streamStartedAtRef = useRef(0);
   const frameIndexRef = useRef(0);
+  const flushLiveRef = useRef<(() => void) | null>(null);
+  const lastCapturedTimestampRef = useRef(-1);
 
   useEffect(() => () => {
     abortRef.current?.abort();
@@ -129,8 +182,17 @@ export function useLiveSession() {
     let sending = false;
     let ended = false;
     let finishing = false;
-    let lastCapturedTimestamp = -1;
+    let capturing = false;
     const queue: QueuedFrame[] = [];
+    const canvas = document.createElement('canvas');
+    const frameIntervalMs = session.frameIntervalMs || DEFAULT_FRAME_INTERVAL_MS;
+    const backlogLimit = session.modelVersion.startsWith('openai:')
+      ? OPENAI_BACKLOG_LIMIT
+      : session.modelVersion.startsWith('scratch110k:')
+        ? SCRATCH110K_BACKLOG_LIMIT
+        : session.modelId?.startsWith('pbl6:')
+          ? PBL6_BACKLOG_LIMIT
+        : undefined;
 
     const finish = () => {
       if (cancelled || finishing || !ended || sending || queue.length) return;
@@ -168,8 +230,20 @@ export function useLiveSession() {
               }
               return { response: null, roundTripMs: null };
             }
-            const replacement = new StreamingClient(appConfig.wsBaseUrl);
+            const replacement = new StreamingClient(appConfig.wsBaseUrl, (value) => {
+              if (!cancelled && value.stream_id === session.id) setObservation(value);
+            }, (value) => {
+              if (!cancelled && value.stream_id === session.id) setHistory((items) => {
+                const byId = new Map(items.map((event) => [event.id, event]));
+                byId.set(value.event_id, streamAnalysisToEvent(value));
+                return [...byId.values()].sort((a, b) => a.seconds - b.seconds);
+              });
+            });
             await replacement.connect(session.id);
+            if (cancelled) {
+              replacement.close();
+              throw lastError;
+            }
             streamClientRef.current = replacement;
             setMetrics((current) => ({ ...current, reconnects: current.reconnects + 1 }));
           } catch (recoveryError) {
@@ -206,8 +280,13 @@ export function useLiveSession() {
       try {
         const sentAt = performance.now();
         const { response, roundTripMs } = await sendWithRecovery(item);
+        if (cancelled) return;
         const receivedAt = performance.now();
-        const inferenceMs = response?.type === 'caption' ? response.inference_ms : null;
+        const caption = response?.type === 'observation' ? response.caption : response?.type === 'caption' ? response : null;
+        const captions = response?.type === 'segment_batch' ? response.segments : caption ? [caption] : [];
+        const lastCaption = captions[captions.length - 1];
+        const inferenceMs = captions.find((entry) => entry.inference_ms !== null)?.inference_ms ?? null;
+        if (!cancelled && response?.type === 'observation') setObservation(response);
         if (roundTripMs !== null) lastRoundTripRef.current = roundTripMs;
         const currentMediaMs = fileVideoRef.current
           ? (videoRef.current?.currentTime ?? 0) * 1_000
@@ -221,14 +300,23 @@ export function useLiveSession() {
           inferenceMs: inferenceMs ?? current.inferenceMs,
           otherMs: inferenceMs === null || roundTripMs === null
             ? current.otherMs : Math.max(0, Math.round(roundTripMs - inferenceMs)),
-          captionLagMs: response?.type === 'caption'
-            ? Math.max(0, Math.round(currentMediaMs - response.end_ms)) : current.captionLagMs,
+          captionLagMs: lastCaption
+            ? Math.max(0, Math.round(currentMediaMs - lastCaption.end_ms)) : current.captionLagMs,
         }));
-        if (response?.type === 'caption') {
-          const event = streamCaptionToEvent(response);
-          if (!cancelled) {
-            setHistory((items) => items.some((item) => item.id === event.id) ? items : [...items, event]);
+        if (captions.length) {
+          if (caption?.subject_track_id != null) {
+            const key = `${caption.subject_track_id}:${caption.subject_generation ?? 0}`;
+            setUnknownSubjects((current) => current.filter((value) => value !== key));
           }
+          setHistory((items) => {
+            const byId = new Map(items.map((event) => [event.id, event]));
+            for (const entry of captions) byId.set(entry.event_id, streamCaptionToEvent(entry));
+            return [...byId.values()].sort((a, b) => a.seconds - b.seconds);
+          });
+        }
+        if (!cancelled && response?.type === 'no_event' && response.caption_status === 'unknown' && response.subject_track_id != null) {
+          const key = `${response.subject_track_id}:${response.subject_generation ?? 0}`;
+          setUnknownSubjects((current) => current.includes(key) ? current : [...current, key]);
         }
       } catch (requestError) {
         if (cancelled) return;
@@ -248,44 +336,76 @@ export function useLiveSession() {
       if (!cancelled) void sendNext();
     };
 
-    const capture = () => {
-      if (cancelled) return;
-      const video = videoRef.current;
-      if (fileVideoRef.current && video?.ended) {
-        ended = true;
-        finish();
-        return;
-      }
-      if (fileVideoRef.current && video?.paused) return;
-      const image = video ? captureFrame(video, shouldCompressFrame(queue.length, lastRoundTripRef.current)) : null;
-      if (!image || !video) return;
+    const flush = () => {
+      if (cancelled || ended) return;
+      ended = true;
+      const capturedAt = performance.now();
       const timestamp = fileVideoRef.current
-        ? Math.round(video.currentTime * 1_000)
-        : Math.max(0, Math.round(performance.now() - streamStartedAtRef.current));
-      if (timestamp <= lastCapturedTimestamp) return;
-      lastCapturedTimestamp = timestamp;
-      const dropped = enqueueLiveFrame(queue, {
-        frame: {
-          type: 'frame', stream_id: session.id, frame_index: frameIndexRef.current++,
-          timestamp_ms: timestamp, image_b64: image,
-        },
-        capturedAt: performance.now(),
-      });
-      setMetrics((current) => ({ ...current, queueDepth: queue.length, droppedFrames: current.droppedFrames + dropped }));
+        ? Math.round((videoRef.current?.currentTime ?? 0) * 1_000)
+        : Math.round(capturedAt - streamStartedAtRef.current);
+      if (lastCapturedTimestampRef.current >= 0) {
+        queue.push({
+          frame: {
+            type: 'flush', stream_id: session.id, frame_index: frameIndexRef.current++,
+            timestamp_ms: Math.max(lastCapturedTimestampRef.current, timestamp),
+          },
+          capturedAt,
+        });
+      }
       void sendNext();
     };
+    flushLiveRef.current = flush;
 
-    const intervalId = window.setInterval(capture, FRAME_INTERVAL_MS);
-    capture();
+    const capture = async () => {
+      const video = videoRef.current;
+      if (cancelled || !video || capturing || ended) return;
+      const capturedAt = performance.now();
+      if (fileVideoRef.current && video.ended) {
+        flush();
+        return;
+      }
+      if (video.paused) return;
+
+      const timestamp = fileVideoRef.current
+        ? Math.round(video.currentTime * 1_000)
+        : Math.max(0, Math.round(capturedAt - streamStartedAtRef.current));
+      const sampleSlot = Math.floor(timestamp / frameIntervalMs);
+      if (sampleSlot <= Math.floor(lastCapturedTimestampRef.current / frameIntervalMs)) return;
+
+      capturing = true;
+      try {
+        const image = await captureFrame(video, canvas, shouldCompressFrame(queue.length, lastRoundTripRef.current));
+        if (!image || cancelled || ended) return;
+        lastCapturedTimestampRef.current = timestamp;
+        const dropped = enqueueLiveFrame(queue, {
+          frame: {
+            type: 'frame', stream_id: session.id, frame_index: frameIndexRef.current++,
+            timestamp_ms: timestamp, image_b64: image,
+          },
+          capturedAt,
+        }, backlogLimit);
+        setMetrics((current) => ({ ...current, queueDepth: queue.length, droppedFrames: current.droppedFrames + dropped }));
+        void sendNext();
+      } catch {
+        if (!cancelled) setError('Không thể chụp khung hình từ nguồn video.');
+      } finally {
+        capturing = false;
+      }
+    };
+
+    const intervalId = window.setInterval(() => { void capture(); }, SAMPLE_POLL_MS);
+    void capture();
     return () => {
       cancelled = true;
+      if (flushLiveRef.current === flush) flushLiveRef.current = null;
       window.clearInterval(intervalId);
     };
   }, [session, status]);
 
   const start = useCallback(async (
-    mode: 'demo' | 'camera' | 'video' | 'youtube',
+    mode: 'demo' | 'camera' | 'video' | 'tab' | 'youtube',
     video: HTMLVideoElement | null = null,
+    modelId?: string,
   ) => {
     abortRef.current?.abort();
     streamClientRef.current?.close();
@@ -294,13 +414,23 @@ export function useLiveSession() {
     setHistory([]);
     setCursor(0);
     setMetrics(initialMetrics);
+    setObservation(null);
+    setUnknownSubjects([]);
     lastRoundTripRef.current = null;
     try {
       const created = mode !== 'demo'
-        ? await sessionUseCases.startLive(mode === 'video' || mode === 'youtube' ? 'VIDEO' : 'CAMERA')
+        ? await sessionUseCases.startLive(mode === 'video' || mode === 'tab' || mode === 'youtube' ? 'VIDEO' : 'CAMERA', modelId)
         : await sessionUseCases.startDemo();
       if (mode !== 'demo') {
-        const streamingClient = new StreamingClient(appConfig.wsBaseUrl);
+        const streamingClient = new StreamingClient(appConfig.wsBaseUrl, (value) => {
+          if (value.stream_id === created.id) setObservation(value);
+        }, (value) => {
+          if (value.stream_id === created.id) setHistory((items) => {
+            const byId = new Map(items.map((event) => [event.id, event]));
+            byId.set(value.event_id, streamAnalysisToEvent(value));
+            return [...byId.values()].sort((a, b) => a.seconds - b.seconds);
+          });
+        });
         try {
           await streamingClient.connect(created.id);
           if (mode === 'video' && video) {
@@ -317,6 +447,7 @@ export function useLiveSession() {
         fileVideoRef.current = mode === 'video';
         streamStartedAtRef.current = performance.now();
         frameIndexRef.current = 0;
+        lastCapturedTimestampRef.current = -1;
       }
       setSession(created);
       if (mode !== 'demo') activeSessionIdRef.current = created.id;
@@ -336,6 +467,7 @@ export function useLiveSession() {
       setSession(await sessionUseCases.pause(session.id));
       if (fileVideoRef.current) videoRef.current?.pause();
       setStatus('paused');
+      setObservation(null);
     } catch (requestError) {
       setError(errorMessage(requestError));
     }
@@ -353,11 +485,17 @@ export function useLiveSession() {
   }, [session]);
 
   const stop = useCallback(async () => {
+    if ((session?.modelVersion.startsWith('openai:') || session?.modelId?.startsWith('pbl6:')) && flushLiveRef.current) {
+      if (fileVideoRef.current) videoRef.current?.pause();
+      flushLiveRef.current();
+      return;
+    }
     abortRef.current?.abort();
     streamClientRef.current?.close();
     streamClientRef.current = null;
     if (fileVideoRef.current) videoRef.current?.pause();
     setStatus('stopped');
+    setObservation(null);
     if (!session) return;
     try {
       await sessionUseCases.complete(session.id);
@@ -368,5 +506,5 @@ export function useLiveSession() {
     }
   }, [session]);
 
-  return { session, status, history, error, isConnecting, metrics, start, pause, resume, stop };
+  return { session, status, history, error, isConnecting, metrics, observation, unknownSubjects, start, pause, resume, stop };
 }
