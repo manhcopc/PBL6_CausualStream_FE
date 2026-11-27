@@ -1,4 +1,4 @@
-import type { AnalysisSession, ModelCatalogItem, ModelInfo, PredictionEvent, SystemStatus } from '@/domain/entities/analysis';
+import type { AnalysisSession, ModelCatalogItem, ModelInfo, PredictionEvent, SessionPage, SessionQuery, SystemStatus } from '@/domain/entities/analysis';
 
 export interface CausalStreamRepository {
   createDemoSession(scenarioId: string, signal?: AbortSignal): Promise<AnalysisSession>;
@@ -9,7 +9,7 @@ export interface CausalStreamRepository {
   pauseSession(sessionId: string, signal?: AbortSignal): Promise<AnalysisSession>;
   resumeSession(sessionId: string, signal?: AbortSignal): Promise<AnalysisSession>;
   completeSession(sessionId: string, signal?: AbortSignal): Promise<void>;
-  listSessions(signal?: AbortSignal): Promise<AnalysisSession[]>;
+  listSessions(query?: SessionQuery, signal?: AbortSignal): Promise<SessionPage>;
   listSessionEvents(sessionId: string, signal?: AbortSignal): Promise<PredictionEvent[]>;
   getModelInfo(signal?: AbortSignal): Promise<ModelInfo>;
   getSystemStatus(signal?: AbortSignal): Promise<SystemStatus>;

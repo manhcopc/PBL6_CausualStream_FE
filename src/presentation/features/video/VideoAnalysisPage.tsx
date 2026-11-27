@@ -5,6 +5,7 @@ import {
   Button, Card, CardTitle, InfoRows, PageHeader, PageShell, Pill,
   PredictionPanel, PredictionTable, Timeline,
 } from '@/presentation/components';
+import { AnalysisEventDetails } from '@/presentation/components/AnalysisEventDetails';
 import { useLiveSession } from '@/presentation/features/live/hooks/useLiveSession';
 import { LiveMetricsPanel } from '@/presentation/features/live/LiveMetricsPanel';
 import { ModelPicker } from '@/presentation/features/live/ModelPicker';
@@ -130,6 +131,7 @@ export function VideoAnalysisPage() {
             } : undefined}
           />
           <PredictionPanel event={current} status={status} />
+          {current?.eventType ? <AnalysisEventDetails event={current} /> : null}
         </div>
       </div>
       {session ? <LiveMetricsPanel metrics={metrics} /> : null}

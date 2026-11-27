@@ -1435,6 +1435,15 @@ select,
   border-radius: 10px;
 }
 
+.history-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: -4px 0 16px;
+  color: var(--muted);
+}
+
 .search-box input {
   flex: 1;
   min-height: 38px;
@@ -1534,6 +1543,106 @@ select,
 .model-overview-card .info-rows strong {
   min-width: 0;
   text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.model-catalog-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  margin: 0 0 16px;
+  color: var(--muted);
+}
+
+.model-catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.model-catalog-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+  padding: 18px;
+  text-align: left;
+  color: var(--text);
+  background: var(--surface-strong);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.model-catalog-item.selected {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 2px rgba(20, 120, 242, 0.14);
+}
+
+.model-catalog-item strong,
+.model-catalog-item small {
+  overflow-wrap: anywhere;
+}
+
+.model-catalog-item small {
+  color: var(--muted);
+}
+
+.model-catalog-item span {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--blue-dark);
+}
+
+.analysis-event-details {
+  margin: 12px 0;
+  padding: 12px;
+  color: var(--text);
+  background: var(--blue-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.analysis-event-details.compact {
+  margin: 6px 0 0;
+  font-size: 13px;
+}
+
+.analysis-event-details summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.analysis-event-details dl {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.analysis-event-details dl > div {
+  display: grid;
+  grid-template-columns: minmax(110px, 0.4fr) 1fr;
+  gap: 10px;
+  min-width: 0;
+}
+
+.analysis-event-details dt {
+  color: var(--muted);
+}
+
+.analysis-event-details dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.analysis-payload pre {
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 

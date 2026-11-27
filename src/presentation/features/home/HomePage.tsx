@@ -68,7 +68,7 @@ export function HomePage() {
       </section>
       <div className="status-strip">
         <div><span className="live-dot" /><strong>AI Service: <b>{aiOnline ? 'ONLINE' : 'Chưa kết nối'}</b></strong></div>
-        <div><Box /><strong>Mô hình: <b>{model?.modelVersion ?? 'Chưa có'}</b></strong></div>
+        <div><Box /><strong>Provider hiện hành: <b>{model?.modelVersion ?? 'Chưa có'}</b></strong></div>
         <div><Activity /><strong>Phiên đang hoạt động: <b>{system?.activeSessions ?? '—'}</b></strong></div>
         <Pill tone={backendOnline && aiOnline ? 'green' : 'amber'}><CheckCircle2 size={16} /> {backendOnline && aiOnline ? 'Backend và AI sẵn sàng' : 'Đang kiểm tra dịch vụ'}</Pill>
       </div>

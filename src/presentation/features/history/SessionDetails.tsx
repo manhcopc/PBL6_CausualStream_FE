@@ -24,6 +24,7 @@ export function SessionDetails({ session, events }: SessionDetailsProps) {
         ['Kết thúc', formatDateTime(session.endedAt)],
         ['Nguồn / Mode', `${session.source} / ${session.mode}`],
         ['Model Version', session.modelVersion],
+        ['Model ID', session.modelId ?? 'Chưa ghi nhận'],
         ['Demo Cursor', String(session.cursor)],
         ['Sự kiện đã lưu', String(events.length)],
       ]} />

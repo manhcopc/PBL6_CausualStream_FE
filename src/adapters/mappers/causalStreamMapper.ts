@@ -65,7 +65,9 @@ export const causalStreamMapper = {
       action: dto.event_type ? ({ micro_step: 'Bước phân tích', scene_popup: 'Cảnh mới', chapter_summary: 'Tóm tắt chương' }[dto.event_type] ?? dto.event_type) : dto.segment_status ? segmentLabels[dto.segment_status] : action,
       actionEn,
       confidence: typeof dto.event_payload?.confidence === 'number' ? dto.event_payload.confidence : null,
-      inferenceMs: dto.inference_ms ?? null,
+      inferenceMs: dto.inference_ms ?? (typeof dto.event_payload?.model_latency_ms === 'number' ? dto.event_payload.model_latency_ms : null),
+      processingDelayMs: dto.processing_delay_ms ?? (typeof dto.event_payload?.latency_ms === 'number' ? dto.event_payload.latency_ms : null),
+      modelId: dto.model_id ?? null,
       decision: captionDecisionToUi(dto.decision),
       captionDecision: dto.decision,
       message: dto.text ?? (dto.segment_status ? segmentLabels[dto.segment_status]

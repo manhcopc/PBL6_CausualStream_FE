@@ -12,6 +12,7 @@ import {
   StatCard,
   Timeline,
 } from '@/presentation/components';
+import { AnalysisEventDetails } from '@/presentation/components/AnalysisEventDetails';
 import { useLiveSession } from './hooks/useLiveSession';
 import { LiveMetricsPanel } from './LiveMetricsPanel';
 import { PersonOverlay } from './PersonOverlay';
@@ -259,6 +260,7 @@ export function LiveAnalysisPage() {
       </div>
       <div className="dashboard-row">
         <PredictionPanel event={current} status={status}>
+          {current?.eventType ? <AnalysisEventDetails event={current} /> : null}
           {session?.mode === 'LIVE' && observation ? <div className="person-caption-list">
             <strong>Người đang quan sát ({observation.number_of_persons_detected})</strong>
             {observation.persons.length ? observation.persons.map((person) => {

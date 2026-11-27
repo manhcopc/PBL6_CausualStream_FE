@@ -23,6 +23,8 @@ export type PredictionEvent = {
   actionEn: string;
   confidence: number | null;
   inferenceMs?: number | null;
+  processingDelayMs?: number | null;
+  modelId?: string | null;
   decision: Decision;
   captionDecision?: CaptionDecision;
   message: string;
@@ -48,6 +50,20 @@ export type AnalysisSession = {
   endedAt: string | null;
   cursor: number;
   lastFrameIndex: number | null;
+};
+
+export type SessionPage = {
+  items: AnalysisSession[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type SessionQuery = {
+  modelId?: string;
+  mode?: 'DEMO' | 'LIVE';
+  limit?: number;
+  offset?: number;
 };
 
 export type ModelInfo = {

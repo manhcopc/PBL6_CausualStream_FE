@@ -28,13 +28,15 @@ export interface LiveMetrics {
   queueWaitMs: number | null;
   roundTripMs: number | null;
   inferenceMs: number | null;
+  stepLatencyMs: number | null;
   otherMs: number | null;
   captionLagMs: number | null;
 }
 
 const initialMetrics: LiveMetrics = {
   acknowledgedFrames: 0, droppedFrames: 0, reconnects: 0, queueDepth: 0,
-  queueWaitMs: null, roundTripMs: null, inferenceMs: null, otherMs: null, captionLagMs: null,
+  queueWaitMs: null, roundTripMs: null, inferenceMs: null, stepLatencyMs: null,
+  otherMs: null, captionLagMs: null,
 };
 
 const errorMessage = (error: unknown): string => {
@@ -85,6 +87,8 @@ const streamCaptionToEvent = (message: StreamCaptionDto): PredictionEvent => ({
   actionEn: 'Streaming caption',
   confidence: null,
   inferenceMs: message.inference_ms,
+  processingDelayMs: message.processing_delay_ms,
+  modelId: message.model_id,
   decision: message.caption === null ? 'WAIT' : 'SPEAK',
   captionDecision: message.caption === null ? 'WAIT' : 'EMIT',
   message: message.caption ?? (message.segment_status ? segmentLabels[message.segment_status] : '–'),
@@ -104,7 +108,9 @@ const streamAnalysisToEvent = (message: StreamAnalysisEventDto): PredictionEvent
   action: ({ micro_step: 'Bước phân tích', scene_popup: 'Cảnh mới', chapter_summary: 'Tóm tắt chương' })[message.event_type],
   actionEn: message.event_type,
   confidence: typeof message.payload.confidence === 'number' ? message.payload.confidence : null,
-  inferenceMs: typeof message.payload.latency_ms === 'number' ? message.payload.latency_ms : null,
+  inferenceMs: typeof message.payload.model_latency_ms === 'number' ? message.payload.model_latency_ms : null,
+  processingDelayMs: typeof message.payload.latency_ms === 'number' ? message.payload.latency_ms : null,
+  modelId: message.model_id,
   decision: message.caption ? 'SPEAK' : 'WAIT',
   captionDecision: message.caption ? 'EMIT' : 'WAIT',
   message: message.caption ?? 'Không có mô tả',
@@ -233,11 +239,22 @@ export function useLiveSession() {
             const replacement = new StreamingClient(appConfig.wsBaseUrl, (value) => {
               if (!cancelled && value.stream_id === session.id) setObservation(value);
             }, (value) => {
-              if (!cancelled && value.stream_id === session.id) setHistory((items) => {
-                const byId = new Map(items.map((event) => [event.id, event]));
-                byId.set(value.event_id, streamAnalysisToEvent(value));
-                return [...byId.values()].sort((a, b) => a.seconds - b.seconds);
-              });
+              if (!cancelled && value.stream_id === session.id) {
+                const modelMs = value.payload.model_latency_ms;
+                const stepMs = value.payload.latency_ms;
+                if (typeof modelMs === 'number' || typeof stepMs === 'number') {
+                  setMetrics((current) => ({
+                    ...current,
+                    inferenceMs: typeof modelMs === 'number' ? modelMs : current.inferenceMs,
+                    stepLatencyMs: typeof stepMs === 'number' ? stepMs : current.stepLatencyMs,
+                  }));
+                }
+                setHistory((items) => {
+                  const byId = new Map(items.map((event) => [event.id, event]));
+                  byId.set(value.event_id, streamAnalysisToEvent(value));
+                  return [...byId.values()].sort((a, b) => a.seconds - b.seconds);
+                });
+              }
             });
             await replacement.connect(session.id);
             if (cancelled) {
@@ -425,11 +442,22 @@ export function useLiveSession() {
         const streamingClient = new StreamingClient(appConfig.wsBaseUrl, (value) => {
           if (value.stream_id === created.id) setObservation(value);
         }, (value) => {
-          if (value.stream_id === created.id) setHistory((items) => {
-            const byId = new Map(items.map((event) => [event.id, event]));
-            byId.set(value.event_id, streamAnalysisToEvent(value));
-            return [...byId.values()].sort((a, b) => a.seconds - b.seconds);
-          });
+          if (value.stream_id === created.id) {
+            const modelMs = value.payload.model_latency_ms;
+            const stepMs = value.payload.latency_ms;
+            if (typeof modelMs === 'number' || typeof stepMs === 'number') {
+              setMetrics((current) => ({
+                ...current,
+                inferenceMs: typeof modelMs === 'number' ? modelMs : current.inferenceMs,
+                stepLatencyMs: typeof stepMs === 'number' ? stepMs : current.stepLatencyMs,
+              }));
+            }
+            setHistory((items) => {
+              const byId = new Map(items.map((event) => [event.id, event]));
+              byId.set(value.event_id, streamAnalysisToEvent(value));
+              return [...byId.values()].sort((a, b) => a.seconds - b.seconds);
+            });
+          }
         });
         try {
           await streamingClient.connect(created.id);

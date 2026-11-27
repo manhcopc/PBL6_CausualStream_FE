@@ -1,5 +1,5 @@
 import type { CausalStreamRepository } from '@/domain/interfaces/CausalStreamRepository';
-import type { AnalysisSession, ModelCatalogItem, ModelInfo, PredictionEvent, SystemStatus } from '@/domain/entities/analysis';
+import type { AnalysisSession, ModelCatalogItem, ModelInfo, PredictionEvent, SessionPage, SessionQuery, SystemStatus } from '@/domain/entities/analysis';
 import type {
   CaptionEventDto,
   CaptionEventListDto,
@@ -64,9 +64,15 @@ export class CausalStreamApiRepository implements CausalStreamRepository {
     await this.http.request(`/api/v1/sessions/${sessionId}`, { method: 'DELETE', signal });
   }
 
-  public async listSessions(signal?: AbortSignal): Promise<AnalysisSession[]> {
-    const dto = await this.http.request<SessionListDto>('/api/v1/sessions?limit=50&offset=0', { signal });
-    return dto.items.map(causalStreamMapper.session);
+  public async listSessions(query: SessionQuery = {}, signal?: AbortSignal): Promise<SessionPage> {
+    const params = new URLSearchParams({
+      limit: String(query.limit ?? 50),
+      offset: String(query.offset ?? 0),
+    });
+    if (query.modelId) params.set('model_id', query.modelId);
+    if (query.mode) params.set('mode', query.mode);
+    const dto = await this.http.request<SessionListDto>(`/api/v1/sessions?${params}`, { signal });
+    return { ...dto, items: dto.items.map(causalStreamMapper.session) };
   }
 
   public async listSessionEvents(sessionId: string, signal?: AbortSignal): Promise<PredictionEvent[]> {
@@ -83,11 +89,18 @@ export class CausalStreamApiRepository implements CausalStreamRepository {
     }
     if (captions.length > 0) return captions;
 
-    const predictionDto = await this.http.request<PredictionListDto>(
-      `/api/v1/sessions/${sessionId}/predictions?limit=200&offset=0`,
-      { signal },
-    );
-    return predictionDto.items.map(causalStreamMapper.prediction);
+    const predictions: PredictionEvent[] = [];
+    offset = 0;
+    while (true) {
+      const page = await this.http.request<PredictionListDto>(
+        `/api/v1/sessions/${sessionId}/predictions?limit=200&offset=${offset}`,
+        { signal },
+      );
+      predictions.push(...page.items.map(causalStreamMapper.prediction));
+      offset += page.items.length;
+      if (offset >= page.total || page.items.length === 0) break;
+    }
+    return predictions;
   }
 
   public async getModelInfo(signal?: AbortSignal): Promise<ModelInfo> {

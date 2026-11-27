@@ -22,7 +22,7 @@ export function SystemDashboardPage() {
         <StatCard icon={Database} label="API Server" value={backendOnline ? 'ONLINE' : 'OFFLINE'} meta="GET /api/v1/system/status" tone={backendOnline ? 'green' : 'red'} />
         <StatCard icon={Sparkles} label="AI Service" value={aiOnline ? 'ONLINE' : 'OFFLINE'} meta={model?.provider ?? 'Chưa kết nối'} tone={aiOnline ? 'green' : 'red'} />
         <StatCard icon={Users} label="Phiên đang hoạt động" value={String(system?.activeSessions ?? 0)} meta="Đếm từ database" tone="blue" />
-        <StatCard icon={Box} label="Model hiện hành" value={model?.modelVersion ?? 'N/A'} meta={model?.realModelReady ? 'LIVE sẵn sàng' : 'Chỉ hỗ trợ DEMO'} tone={model?.realModelReady ? 'green' : 'amber'} />
+        <StatCard icon={Box} label="Provider hiện hành" value={model?.modelVersion ?? 'N/A'} meta={model?.realModelReady ? 'Model đã nạp, LIVE sẵn sàng' : 'Chưa nạp model LIVE'} tone={model?.realModelReady ? 'green' : 'amber'} />
       </div>
       <div className="notice"><strong>Biểu đồ minh họa:</strong> backend hiện chưa cung cấp time-series CPU, RAM, latency và session throughput.</div>
       <div className="system-grid">

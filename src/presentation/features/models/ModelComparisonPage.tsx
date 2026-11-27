@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Activity, BarChart3, Box, Clock3, FileText, RefreshCw } from 'lucide-react';
+import type { ModelCatalogItem } from '@/domain/entities/analysis';
+import { causalStreamRepository } from '@/infrastructure/di/container';
 import { Button, Card, CardTitle, InfoRows, PageHeader, PageShell, Pill, StatCard } from '@/presentation/components';
 import { useBackendOverview } from '@/presentation/hooks/useBackendOverview';
 import { useModelActivity } from './useModelActivity';
@@ -9,55 +11,108 @@ const formatMs = (value: number | null | undefined): string => value == null ? '
 const formatDate = (value: string | null | undefined): string => value
   ? new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(value))
   : 'Chưa có phiên';
+const outputLabel: Record<string, string> = {
+  caption: 'Caption', micro_step: 'Bước phân tích',
+  scene_popup: 'Cảnh mới', chapter_summary: 'Tóm tắt chương',
+};
+const modelStatus = (model: ModelCatalogItem): string => !model.available
+  ? 'Thiếu trọng số' : model.loaded ? 'Đã nạp vào bộ nhớ' : 'Có thể chọn, chưa nạp';
 
 export function ModelComparisonPage() {
-  const { model, system, error: overviewError, isLoading: overviewLoading, refresh } = useBackendOverview();
+  const { system, error: overviewError, isLoading: overviewLoading, refresh } = useBackendOverview();
+  const [models, setModels] = useState<ModelCatalogItem[]>([]);
+  const [selectedModelId, setSelectedModelId] = useState('');
+  const [catalogError, setCatalogError] = useState('');
+  const [catalogLoading, setCatalogLoading] = useState(true);
   const [revision, setRevision] = useState(0);
-  const { activity, isLoading: activityLoading, error: activityError } = useModelActivity(model?.modelVersion, revision);
-  const isMock = model?.providerType === 'MOCK';
+  const { activity, isLoading: activityLoading, error: activityError } = useModelActivity(selectedModelId, revision);
 
-  const refreshAll = () => {
-    refresh();
-    setRevision((value) => value + 1);
-  };
+  useEffect(() => {
+    const controller = new AbortController();
+    setCatalogLoading(true);
+    setCatalogError('');
+    causalStreamRepository.listModels(controller.signal)
+      .then((items) => {
+        if (controller.signal.aborted) return;
+        setModels(items);
+        setSelectedModelId((current) => items.some((item) => item.model_id === current)
+          ? current : items[0]?.model_id ?? '');
+      })
+      .catch(() => { if (!controller.signal.aborted) setCatalogError('Không thể tải danh mục model từ Backend.'); })
+      .finally(() => { if (!controller.signal.aborted) setCatalogLoading(false); });
+    return () => controller.abort();
+  }, [revision]);
+
+  const selected = models.find((item) => item.model_id === selectedModelId);
+  const pbl6Output = selected?.output_types.includes('micro_step') ?? false;
+  const refreshAll = () => { refresh(); setRevision((value) => value + 1); };
 
   return (
     <PageShell>
       <PageHeader
-        eyebrow="Mô hình đang chạy"
-        title="Mô hình đang chạy"
-        description="Thông tin model hiện được Backend kết nối và kết quả xử lý từ các phiên đã lưu."
-        action={<Button icon={RefreshCw} variant="secondary" onClick={refreshAll} disabled={overviewLoading || activityLoading}>Làm mới</Button>}
+        eyebrow="Danh mục mô hình" title="Báo cáo mô hình AI"
+        description="Chọn một model để xem cấu hình và kết quả từ các phiên đã lưu."
+        action={<Button icon={RefreshCw} variant="secondary" onClick={refreshAll} disabled={overviewLoading || catalogLoading || activityLoading}>Làm mới</Button>}
       />
       {overviewError ? <div className="notice warning">{overviewError}</div> : null}
+      {catalogError ? <div className="notice warning">{catalogError}</div> : null}
       {activityError ? <div className="notice warning">{activityError}</div> : null}
 
-      <Card className="model-overview-card">
-        <CardTitle icon={Box} title={model?.modelName ?? 'Chưa kết nối Model API'} action={model
-          ? <Pill tone={model.realModelReady ? 'green' : 'amber'}>{model.realModelReady ? 'Sẵn sàng LIVE' : 'Chưa sẵn sàng LIVE'}</Pill>
-          : null} />
-        <InfoRows rows={[
-          ['Phiên bản', model?.modelVersion ?? 'Chưa có'],
-          ['Provider', model ? `${model.provider} (${model.providerType})` : 'Chưa có'],
-          ['Chế độ hỗ trợ', model?.supportedModes.join(', ') || 'Chưa có'],
-          ['AI Service', system?.aiService.status ?? 'Không xác định'],
-          ['Phiên LIVE gần nhất', formatDate(activity?.lastSessionAt)],
-        ]} />
-      </Card>
-
-      <div className="summary-grid model-activity-grid">
-        <StatCard icon={Activity} label="Phiên LIVE khảo sát" value={activityLoading ? '...' : activity ? String(activity.sessionCount) : 'Chưa có'} meta="Tối đa 5 phiên của model này" />
-        <StatCard icon={FileText} label="Caption đã lưu" value={activityLoading ? '...' : activity ? String(activity.captionCount) : 'Chưa có'} meta="Trong các phiên khảo sát" tone="green" />
-        <StatCard icon={Clock3} label="Suy luận P50" value={activityLoading ? '...' : formatMs(activity?.p50InferenceMs)} meta="Thời gian AI xử lý caption" tone="blue" />
-        <StatCard icon={BarChart3} label="Suy luận P95" value={activityLoading ? '...' : formatMs(activity?.p95InferenceMs)} meta="Thời gian AI xử lý caption" tone="purple" />
+      <div className="model-catalog-summary">
+        <Pill tone={system?.aiService.status === 'ONLINE' ? 'green' : 'amber'}>AI Service: {system?.aiService.status ?? 'Đang kiểm tra'}</Pill>
+        <span>{catalogLoading ? 'Đang tải danh mục...' : `${models.length} model · ${models.filter((item) => item.available).length} có trọng số`}</span>
+        <span>{models.find((item) => item.loaded)?.name ?? 'Hiện chưa có model nào được nạp'}</span>
       </div>
 
-      <Card className="model-sample-card">
-        <CardTitle icon={FileText} title="Phạm vi số liệu" />
-        <p>Số liệu được tính từ tối đa 5 phiên LIVE gần nhất của model hiện hành trong 50 phiên mới nhất mà Backend trả về. P50 và P95 dùng {activity?.inferenceSamples ?? 0} caption có thời gian suy luận; đây không phải độ trễ mạng hoặc độ tin cậy của quyết định.</p>
-        {isMock ? <p className="notice warning">Provider hiện là mock. Caption và thời gian suy luận không đại diện cho model thật.</p> : null}
-        <Link to="/history" className="text-link">Xem lịch sử phiên</Link>
-      </Card>
+      <div className="model-catalog-grid">
+        {models.map((item) => (
+          <button type="button" key={item.model_id}
+            className={`model-catalog-item ${selectedModelId === item.model_id ? 'selected' : ''}`}
+            aria-pressed={selectedModelId === item.model_id}
+            onClick={() => setSelectedModelId(item.model_id)}>
+            <strong>{item.name}</strong>
+            <small>{item.model_id}</small>
+            <span>{modelStatus(item)}</span>
+            <small>{item.sample_frames} frame · {item.output_types.map((type) => outputLabel[type] ?? type).join(', ')}</small>
+          </button>
+        ))}
+      </div>
+
+      {selected ? <>
+        <Card className="model-overview-card">
+          <CardTitle icon={Box} title={selected.name} action={<Pill tone={selected.loaded ? 'green' : selected.available ? 'blue' : 'amber'}>{modelStatus(selected)}</Pill>} />
+          <InfoRows rows={[
+            ['Model ID', selected.model_id],
+            ['Khung hình đầu vào', String(selected.sample_frames)],
+            ['Nhịp lấy khung hình', formatMs(selected.frame_interval_ms)],
+            ['Cửa sổ phân tích', formatMs(selected.window_ms)],
+            ['Khoảng cách suy luận', formatMs(selected.inference_interval_ms)],
+            ['Loại kết quả', selected.output_types.map((type) => outputLabel[type] ?? type).join(', ')],
+            ['Hỗ trợ streaming', selected.streaming_ready ? 'Có' : 'Không'],
+            ['Phiên LIVE gần nhất', formatDate(activity?.lastSessionAt)],
+          ]} />
+        </Card>
+        <div className="summary-grid model-activity-grid">
+          <StatCard icon={Activity} label="Phiên LIVE đã lưu" value={activityLoading ? '...' : String(activity?.sessionCount ?? 0)} meta={`Thống kê từ ${activity?.sampledSessions ?? 0} phiên gần nhất`} />
+          <StatCard icon={FileText} label={pbl6Output ? 'Bước phân tích' : 'Caption đã lưu'} value={activityLoading ? '...' : String(pbl6Output ? activity?.microStepCount ?? 0 : activity?.captionCount ?? 0)} meta="Trong các phiên khảo sát" tone="green" />
+          {pbl6Output ? <>
+            <StatCard icon={FileText} label="Cảnh mới" value={activityLoading ? '...' : String(activity?.scenePopupCount ?? 0)} meta="Sự kiện scene_popup" tone="blue" />
+            <StatCard icon={FileText} label="Tóm tắt chương" value={activityLoading ? '...' : String(activity?.chapterSummaryCount ?? 0)} meta="Sự kiện chapter_summary" tone="purple" />
+          </> : null}
+          <StatCard icon={Clock3} label="Model P50" value={activityLoading ? '...' : formatMs(activity?.p50InferenceMs)} meta={`${activity?.inferenceSamples ?? 0} mẫu có thời gian`} tone="blue" />
+          <StatCard icon={BarChart3} label="Model P95" value={activityLoading ? '...' : formatMs(activity?.p95InferenceMs)} meta="Thời gian suy luận model" tone="purple" />
+          {pbl6Output ? <>
+            <StatCard icon={Clock3} label="Bước xử lý P50" value={activityLoading ? '...' : formatMs(activity?.p50StepMs)} meta={`${activity?.stepSamples ?? 0} mẫu có thời gian`} tone="blue" />
+            <StatCard icon={BarChart3} label="Bước xử lý P95" value={activityLoading ? '...' : formatMs(activity?.p95StepMs)} meta="Từ AI Service, chưa gồm mạng" tone="purple" />
+          </> : null}
+        </div>
+        <Card className="model-sample-card">
+          <CardTitle icon={FileText} title="Phạm vi số liệu" />
+          <p>Số phiên là tổng phiên LIVE của model này. Số sự kiện và P50/P95 lấy từ tối đa 5 phiên gần nhất. Thời gian model và bước xử lý do AI trả về, chưa gồm mạng. AI nạp model được chọn khi bắt đầu phiên.</p>
+          <p>Backend hiện chưa cung cấp kết quả đánh giá Accuracy/F1 đã kiểm chứng cho sáu model.</p>
+          <Link to={`/history?model_id=${encodeURIComponent(selected.model_id)}`} className="text-link">Xem lịch sử phiên của model</Link>
+        </Card>
+      </> : !catalogLoading && !catalogError ? <Card><p>Chưa có model trong danh mục.</p></Card> : null}
     </PageShell>
   );
 }

@@ -15,7 +15,8 @@ export function LiveMetricsPanel({ metrics }: { metrics: LiveMetrics }) {
         ['Số lần kết nối lại', String(metrics.reconnects)],
         ['Chờ trong FE', milliseconds(metrics.queueWaitMs)],
         ['Khứ hồi FE–AI qua BE', milliseconds(metrics.roundTripMs)],
-        ['Suy luận AI', milliseconds(metrics.inferenceMs)],
+        ['Suy luận model', milliseconds(metrics.inferenceMs)],
+        ['Bước xử lý AI', milliseconds(metrics.stepLatencyMs)],
         ['Phần còn lại ước tính', milliseconds(metrics.otherMs)],
         ['Caption chậm so với nguồn', milliseconds(metrics.captionLagMs)],
       ]} />

@@ -30,8 +30,10 @@ export interface CaptionEventDto {
   decision: CaptionDecision;
   text: string | null;
   model_version: string;
+  model_id?: string | null;
   is_demo: boolean;
   inference_ms?: number | null;
+  processing_delay_ms?: number | null;
   is_mock?: boolean;
   subject_track_id?: string | null;
   subject_generation?: number | null;
