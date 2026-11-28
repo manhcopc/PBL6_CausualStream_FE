@@ -75,6 +75,17 @@ export type ModelInfo = {
   supportedModes: Array<'DEMO' | 'LIVE'>;
 };
 
+export type ModelLatencyBenchmark = {
+  cpu_median_ms: number;
+  mps_median_ms: number;
+  observations: number;
+  measured_at: string;
+  hardware: string;
+  input_description: string;
+  mps_experimental: boolean;
+  source: string;
+};
+
 export type ModelCatalogItem = {
   model_id: string;
   name: string;
@@ -86,6 +97,7 @@ export type ModelCatalogItem = {
   window_ms: number;
   inference_interval_ms: number;
   output_types: string[];
+  latency_benchmark?: ModelLatencyBenchmark | null;
 };
 
 export type SystemStatus = {

@@ -7,7 +7,8 @@ import { Button, Card, CardTitle, InfoRows, PageHeader, PageShell, Pill, StatCar
 import { useBackendOverview } from '@/presentation/hooks/useBackendOverview';
 import { useModelActivity } from './useModelActivity';
 
-const formatMs = (value: number | null | undefined): string => value == null ? 'Chưa có' : `${value} ms`;
+const formatMs = (value: number | null | undefined): string => value == null
+  ? 'Chưa có' : `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }).format(value)} ms`;
 const formatDate = (value: string | null | undefined): string => value
   ? new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(value))
   : 'Chưa có phiên';
@@ -51,7 +52,7 @@ export function ModelComparisonPage() {
     <PageShell>
       <PageHeader
         eyebrow="Danh mục mô hình" title="Báo cáo mô hình AI"
-        description="Chọn một model để xem cấu hình và kết quả từ các phiên đã lưu."
+        description="Xem tốc độ đo trên MacBook và kết quả vận hành từ các phiên đã lưu của từng model."
         action={<Button icon={RefreshCw} variant="secondary" onClick={refreshAll} disabled={overviewLoading || catalogLoading || activityLoading}>Làm mới</Button>}
       />
       {overviewError ? <div className="notice warning">{overviewError}</div> : null}
@@ -74,6 +75,10 @@ export function ModelComparisonPage() {
             <small>{item.model_id}</small>
             <span>{modelStatus(item)}</span>
             <small>{item.sample_frames} frame · {item.output_types.map((type) => outputLabel[type] ?? type).join(', ')}</small>
+            {item.latency_benchmark ? <small>
+              CPU {formatMs(item.latency_benchmark.cpu_median_ms)} · MPS {formatMs(item.latency_benchmark.mps_median_ms)}
+              {item.latency_benchmark.mps_experimental ? ' (thử nghiệm)' : ''}
+            </small> : null}
           </button>
         ))}
       </div>
@@ -92,6 +97,19 @@ export function ModelComparisonPage() {
             ['Phiên LIVE gần nhất', formatDate(activity?.lastSessionAt)],
           ]} />
         </Card>
+        {selected.latency_benchmark ? <Card className="model-benchmark-card">
+          <CardTitle icon={Clock3} title="Benchmark độ trễ trên MacBook" />
+          <div className="summary-grid model-benchmark-grid">
+            <StatCard icon={Clock3} label="CPU · trung vị" value={formatMs(selected.latency_benchmark.cpu_median_ms)} meta={`${selected.latency_benchmark.observations} lần đo`} tone="blue" />
+            <StatCard icon={Clock3} label={selected.latency_benchmark.mps_experimental ? 'MPS thử nghiệm · trung vị' : 'MPS · trung vị'} value={formatMs(selected.latency_benchmark.mps_median_ms)} meta={selected.latency_benchmark.input_description} tone="purple" />
+          </div>
+          <p>Đo trên {selected.latency_benchmark.hardware} ngày {selected.latency_benchmark.measured_at}. Chỉ tính suy luận, chưa gồm thu frame, mạng hoặc các bước xử lý khác.</p>
+          {selected.latency_benchmark.mps_experimental ? <p>MPS của model này dùng phép toán dự phòng trên CPU trong thử nghiệm; runtime hiện tại chạy CPU.</p> : null}
+          <small>Nguồn: {selected.latency_benchmark.source}. Đầu vào các nhóm model khác nhau nên không dùng số này để kết luận model nào tốt hơn về chất lượng.</small>
+        </Card> : null}
+        {!activityLoading && activity?.sessionCount === 0 ? <div className="notice">
+          Chưa có phiên LIVE nào được lưu cho model này. Metric vận hành sẽ xuất hiện sau khi chạy phân tích.
+        </div> : null}
         <div className="summary-grid model-activity-grid">
           <StatCard icon={Activity} label="Phiên LIVE đã lưu" value={activityLoading ? '...' : String(activity?.sessionCount ?? 0)} meta={`Thống kê từ ${activity?.sampledSessions ?? 0} phiên gần nhất`} />
           <StatCard icon={FileText} label={pbl6Output ? 'Bước phân tích' : 'Caption đã lưu'} value={activityLoading ? '...' : String(pbl6Output ? activity?.microStepCount ?? 0 : activity?.captionCount ?? 0)} meta="Trong các phiên khảo sát" tone="green" />

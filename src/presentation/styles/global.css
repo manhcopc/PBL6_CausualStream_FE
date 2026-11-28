@@ -1638,6 +1638,18 @@ select,
   margin: 16px 0;
 }
 
+.model-benchmark-card {
+  margin-top: 16px;
+}
+
+.model-benchmark-grid {
+  margin: 14px 0;
+}
+
+.model-benchmark-card p {
+  line-height: 1.55;
+}
+
 .model-sample-card p {
   line-height: 1.55;
 }
