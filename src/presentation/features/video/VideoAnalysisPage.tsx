@@ -27,7 +27,7 @@ export function VideoAnalysisPage() {
   const [duration, setDuration] = useState('');
   const [fileError, setFileError] = useState('');
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const { session, status, history, error, isConnecting, metrics, start, stop } = useLiveSession();
+  const { session, status, history, error, isConnecting, metrics, videoBuffering, start, stop } = useLiveSession();
   const running = status === 'running' || status === 'paused' || isConnecting;
   const current = history[history.length - 1];
 
@@ -61,6 +61,7 @@ export function VideoAnalysisPage() {
       />
       {fileError ? <div className="notice warning">{fileError}</div> : null}
       {error ? <div className="notice warning">{error}</div> : null}
+      {videoBuffering ? <div className="notice">Video đang tạm dừng để AI xử lý các frame đã gửi; video sẽ tự phát tiếp.</div> : null}
       <p className="video-live-hint">Muốn thử livestream YouTube? <Link to="/live" className="text-link">Mở Phân tích trực tiếp</Link>.</p>
       <div className="video-top-grid">
         <Card className="upload-card">

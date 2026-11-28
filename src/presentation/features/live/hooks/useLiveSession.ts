@@ -17,6 +17,8 @@ const SAMPLE_POLL_MS = 100;
 const OPENAI_BACKLOG_LIMIT = 24;
 const SCRATCH110K_BACKLOG_LIMIT = 32;
 const PBL6_BACKLOG_LIMIT = 32;
+const FILE_VIDEO_PAUSE_DEPTH = 8;
+const FILE_VIDEO_RESUME_DEPTH = 3;
 const MAX_RECONNECT_ATTEMPTS = 6;
 const sessionUseCases = new SessionUseCases(causalStreamRepository);
 
@@ -129,6 +131,7 @@ export function useLiveSession() {
   const [metrics, setMetrics] = useState<LiveMetrics>(initialMetrics);
   const [observation, setObservation] = useState<StreamObservationDto | null>(null);
   const [unknownSubjects, setUnknownSubjects] = useState<string[]>([]);
+  const [videoBuffering, setVideoBuffering] = useState(false);
   const lastRoundTripRef = useRef<number | null>(null);
   const activeSessionIdRef = useRef<string | null>(null);
   const unregisterActiveCleanupRef = useRef<(() => void) | null>(null);
@@ -160,6 +163,7 @@ export function useLiveSession() {
     let ended = false;
     let finishing = false;
     let capturing = false;
+    let pausedForBackpressure = false;
     const queue: QueuedFrame[] = [];
     const canvas = document.createElement('canvas');
     const frameIntervalMs = session.frameIntervalMs || DEFAULT_FRAME_INTERVAL_MS;
@@ -174,6 +178,7 @@ export function useLiveSession() {
     const finish = () => {
       if (cancelled || finishing || !ended || sending || queue.length) return;
       finishing = true;
+      setVideoBuffering(false);
       setStatus('stopped');
       streamClientRef.current?.close();
       void sessionUseCases.complete(session.id)
@@ -323,12 +328,20 @@ export function useLiveSession() {
       } finally {
         sending = false;
       }
+      if (pausedForBackpressure && !cancelled && !ended && queue.length <= FILE_VIDEO_RESUME_DEPTH) {
+        pausedForBackpressure = false;
+        setVideoBuffering(false);
+        void videoRef.current?.play().catch(() => {
+          if (!cancelled) setError('Không thể tiếp tục phát video sau khi chờ AI xử lý.');
+        });
+      }
       if (!cancelled) void sendNext();
     };
 
     const flush = () => {
       if (cancelled || ended) return;
       ended = true;
+      setVideoBuffering(false);
       const capturedAt = performance.now();
       const timestamp = fileVideoRef.current
         ? Math.round((videoRef.current?.currentTime ?? 0) * 1_000)
@@ -375,6 +388,11 @@ export function useLiveSession() {
           capturedAt,
         }, backlogLimit);
         setMetrics((current) => ({ ...current, queueDepth: queue.length, droppedFrames: current.droppedFrames + dropped }));
+        if (fileVideoRef.current && !pausedForBackpressure && queue.length >= FILE_VIDEO_PAUSE_DEPTH) {
+          pausedForBackpressure = true;
+          video.pause();
+          setVideoBuffering(true);
+        }
         void sendNext();
       } catch {
         if (!cancelled) setError('Không thể chụp khung hình từ nguồn video.');
@@ -404,6 +422,7 @@ export function useLiveSession() {
     setMetrics(initialMetrics);
     setObservation(null);
     setUnknownSubjects([]);
+    setVideoBuffering(false);
     lastRoundTripRef.current = null;
     try {
       const created = await sessionUseCases.startLive(mode === 'video' || mode === 'tab' || mode === 'youtube' ? 'VIDEO' : 'CAMERA', modelId);
@@ -469,6 +488,7 @@ export function useLiveSession() {
       setSession(await sessionUseCases.pause(session.id));
       if (fileVideoRef.current) videoRef.current?.pause();
       setStatus('paused');
+      setVideoBuffering(false);
       setObservation(null);
     } catch (requestError) {
       setError(errorMessage(requestError));
@@ -495,6 +515,7 @@ export function useLiveSession() {
     streamClientRef.current?.close();
     streamClientRef.current = null;
     if (fileVideoRef.current) videoRef.current?.pause();
+    setVideoBuffering(false);
     setStatus('stopped');
     setObservation(null);
     if (!session) return;
@@ -508,5 +529,5 @@ export function useLiveSession() {
     }
   }, [session]);
 
-  return { session, status, history, error, isConnecting, metrics, observation, unknownSubjects, start, pause, resume, stop };
+  return { session, status, history, error, isConnecting, metrics, observation, unknownSubjects, videoBuffering, start, pause, resume, stop };
 }
