@@ -8,6 +8,6 @@ Frontend là repo Git riêng. Vercel chỉ thấy mã đã commit và push lên 
 4. Deploy. Mở `/live`, `/history` hoặc `/system` trực tiếp và refresh để xác nhận `vercel.json` chuyển các route SPA về `index.html`.
 5. Sao chép origin production `https://ten-du-an.vercel.app` sang `CORS_ALLOWED_ORIGINS` trên Render rồi redeploy Backend. Kiểm tra lại từ trình duyệt. Frontend tự đổi URL Backend HTTPS thành WebSocket WSS cho LIVE.
 
-Frontend dùng Supabase publishable key để đăng nhập. Không đưa `DATABASE_URL`, service role key hoặc địa chỉ AI vào Vercel. Mọi lệnh gọi dữ liệu đi qua Backend với access token của người dùng. Nếu AI chưa kết nối, DEMO và lịch sử đã lưu vẫn dùng được sau khi đăng nhập; danh sách model và LIVE cần AI.
+Frontend dùng Supabase publishable key để đăng ký/đăng nhập. Trong Supabase → Authentication → Providers, bật email signup và xác nhận email; trong URL Configuration, đặt Site URL và Redirect URL cho origin Frontend production để email xác nhận quay lại đúng trang. Không đưa `DATABASE_URL`, service role key hoặc địa chỉ AI vào Vercel. Mọi lệnh gọi dữ liệu đi qua Backend với access token của người dùng. Nếu AI chưa kết nối, DEMO và lịch sử đã lưu vẫn dùng được sau khi đăng nhập; danh sách model và LIVE cần AI.
 
 Nguồn: [Vercel Vite](https://vercel.com/docs/frameworks/frontend/vite), [Vercel SPA rewrites](https://vercel.com/kb/guide/why-is-my-deployed-project-giving-404), [Vercel environment variables](https://vercel.com/docs/environment-variables).

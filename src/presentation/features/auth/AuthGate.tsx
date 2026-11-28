@@ -10,9 +10,11 @@ export const useIdentity = () => useContext(IdentityContext);
 export function AuthGate({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(authEnabled);
+  const [authView, setAuthView] = useState<'sign-in' | 'sign-up'>('sign-in');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -40,14 +42,28 @@ export function AuthGate({ children }: { children: ReactNode }) {
     },
   }}>{children}</IdentityContext.Provider>;
 
-  async function signIn(event: FormEvent<HTMLFormElement>) {
+  async function submitAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabaseAuth) return;
     setSubmitting(true);
     setError('');
+    setNotice('');
     try {
-      const { error: signInError } = await supabaseAuth.auth.signInWithPassword({ email, password });
-      if (signInError) setError('Không đăng nhập được. Kiểm tra email và mật khẩu.');
+      if (authView === 'sign-up') {
+        const { data, error: signUpError } = await supabaseAuth.auth.signUp({
+          email, password, options: { emailRedirectTo: window.location.origin },
+        });
+        if (signUpError) {
+          setError('Không tạo được tài khoản. Kiểm tra email, mật khẩu rồi thử lại.');
+        } else if (!data.session) {
+          setNotice('Nếu địa chỉ hợp lệ, Supabase sẽ gửi email xác nhận. Xác nhận email rồi đăng nhập.');
+          setPassword('');
+          setAuthView('sign-in');
+        }
+      } else {
+        const { error: signInError } = await supabaseAuth.auth.signInWithPassword({ email, password });
+        if (signInError) setError('Không đăng nhập được. Kiểm tra email, mật khẩu và xác nhận email.');
+      }
     } catch {
       setError('Không kết nối được tới Supabase Auth. Hãy thử lại.');
     } finally {
@@ -55,12 +71,17 @@ export function AuthGate({ children }: { children: ReactNode }) {
     }
   }
 
-  return <main className="auth-screen"><form className="auth-card" onSubmit={(event) => { void signIn(event); }}>
-    <h1>Đăng nhập CausalStream</h1>
-    <p>Dùng tài khoản được tạo trong Supabase Auth.</p>
+  return <main className="auth-screen"><form className="auth-card" onSubmit={(event) => { void submitAuth(event); }}>
+    <h1>{authView === 'sign-up' ? 'Tạo tài khoản CausalStream' : 'Đăng nhập CausalStream'}</h1>
+    <p>{authView === 'sign-up' ? 'Mỗi tài khoản có lịch sử phân tích riêng.' : 'Đăng nhập để xem lịch sử phân tích của bạn.'}</p>
     <label>Email<input type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
-    <label>Mật khẩu<input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
+    <label>Mật khẩu<input type="password" autoComplete={authView === 'sign-up' ? 'new-password' : 'current-password'} value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
     {error ? <p role="alert">{error}</p> : null}
-    <button type="submit" disabled={submitting}>{submitting ? 'Đang đăng nhập...' : 'Đăng nhập'}</button>
+    {notice ? <p role="status">{notice}</p> : null}
+    <button type="submit" disabled={submitting}>{submitting ? 'Đang xử lý...' : authView === 'sign-up' ? 'Tạo tài khoản' : 'Đăng nhập'}</button>
+    <button type="button" className="auth-switch" disabled={submitting} onClick={() => {
+      setAuthView((current) => current === 'sign-in' ? 'sign-up' : 'sign-in');
+      setError(''); setNotice(''); setPassword('');
+    }}>{authView === 'sign-in' ? 'Chưa có tài khoản? Đăng ký' : 'Đã có tài khoản? Đăng nhập'}</button>
   </form></main>;
 }
