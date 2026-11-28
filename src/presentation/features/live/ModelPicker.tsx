@@ -37,6 +37,6 @@ export function ModelPicker({ value, onChange, disabled = false }: Props) {
     </select>
     {error ? <small>{error}</small> : null}
     {!error && models.length > 0 && !models.some((item) => item.available && item.streaming_ready)
-      ? <small>Chưa có model hỗ trợ streaming trên AI Service. Bạn vẫn có thể chạy Demo.</small> : null}
+      ? <small>Chưa có model hỗ trợ phân tích trực tiếp trên AI Service.</small> : null}
   </div>;
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Box, Gauge, Monitor, Pause, Play, Sparkles, Square, Users, Zap } from 'lucide-react';
+import { Box, Camera, Gauge, Monitor, Pause, Play, Sparkles, Square, Users, Zap } from 'lucide-react';
 import {
   Button,
   CameraMock,
@@ -21,7 +21,7 @@ import { youtubeVideoId } from './youtube';
 
 export function LiveAnalysisPage() {
   const { session, status, history, error, isConnecting, metrics, observation, unknownSubjects, start, pause, resume, stop } = useLiveSession();
-  const [mode, setMode] = useState<'demo' | 'camera' | 'video' | 'tab' | 'youtube'>('demo');
+  const [mode, setMode] = useState<'camera' | 'video' | 'tab' | 'youtube'>('camera');
   const [modelId, setModelId] = useState('');
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
@@ -68,15 +68,8 @@ export function LiveAnalysisPage() {
       const media = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
       setStream(media);
     } catch {
-      setMode('demo');
-      setCameraError('Không thể truy cập webcam. Phiên phân tích vẫn dùng kịch bản Demo của backend.');
+      setCameraError('Không thể truy cập webcam. Hãy cấp quyền camera hoặc chọn Video, Chia sẻ tab hay YouTube.');
     }
-  };
-
-  const enableDemo = () => {
-    stream?.getTracks().forEach((track) => track.stop());
-    setStream(null);
-    setMode('demo');
   };
 
   const enableVideo = () => {
@@ -166,9 +159,8 @@ export function LiveAnalysisPage() {
       {status === 'stopped' && !error && !cameraError && mode === 'video' ? <div className="notice">Phiên video đã kết thúc; kết quả đã được lưu trong Lịch sử.</div> : null}
       <div className="live-grid">
         <Card className="camera-card">
-          {mode !== 'demo' ? <ModelPicker value={modelId} onChange={setModelId} disabled={locked} /> : null}
+          <ModelPicker value={modelId} onChange={setModelId} disabled={locked} />
           <div className="segmented live-source-tabs">
-            <button className={mode === 'demo' ? 'active' : ''} onClick={enableDemo} disabled={locked}>Demo Mode</button>
             <button className={mode === 'camera' ? 'active' : ''} onClick={enableCamera} disabled={locked}>Camera Live</button>
             <button className={mode === 'video' ? 'active' : ''} onClick={enableVideo} disabled={locked}>Video Live</button>
             <button className={mode === 'tab' ? 'active' : ''} onClick={enableTab} disabled={locked}>Chia sẻ tab</button>
@@ -209,7 +201,7 @@ export function LiveAnalysisPage() {
             {youtubeId ? <>
               {!stream ? <div className="youtube-player">
                 <iframe
-                  title="Livestream YouTube để demo"
+                  title="Livestream YouTube"
                   src={`https://www.youtube-nocookie.com/embed/${youtubeId}?playsinline=1`}
                   allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; web-share"
                   allowFullScreen
@@ -227,10 +219,11 @@ export function LiveAnalysisPage() {
                   <PersonOverlay videoRef={videoRef} observation={observation} /></div>
               </div> : null}
             </> : <div className="notice">Nhập liên kết video hoặc livestream YouTube để bắt đầu.</div>}
-          </div> : <CameraMock stream={mode === 'camera' ? stream : null} videoRef={videoRef}
-            overlay={<PersonOverlay videoRef={videoRef} observation={observation} />} />}
+          </div> : stream ? <CameraMock stream={stream} videoRef={videoRef}
+            overlay={<PersonOverlay videoRef={videoRef} observation={observation} />} />
+            : <div className="camera-mock camera-empty"><Camera size={36} /><p>Chọn Camera Live để cấp quyền camera và xem hình ảnh tại đây.</p></div>}
           <div className="control-row">
-            <Button icon={Play} onClick={() => start(mode, videoRef.current, modelId)} disabled={locked || (mode !== 'demo' && !modelId) || (mode === 'camera' && !stream) || (mode === 'video' && !videoUrl) || (mode === 'tab' && !stream) || (mode === 'youtube' && (!youtubeId || !stream))}>
+            <Button icon={Play} onClick={() => start(mode, videoRef.current, modelId)} disabled={locked || !modelId || (mode === 'camera' && !stream) || (mode === 'video' && !videoUrl) || (mode === 'tab' && !stream) || (mode === 'youtube' && (!youtubeId || !stream))}>
               {isConnecting ? 'Đang kết nối...' : 'Start'}
             </Button>
             <Button icon={Pause} variant="secondary" onClick={pause} disabled={status !== 'running'}>Pause</Button>
@@ -246,7 +239,7 @@ export function LiveAnalysisPage() {
                   ? 'Khung hình từ tab được chia sẻ đi qua Backend đến AI Service. Pause tạm dừng gửi frame, không điều khiển nội dung tab.'
                 : mode === 'youtube'
                   ? 'Player nhúng chỉ để xem. Khung hình phân tích lấy từ tab bạn chọn chia sẻ; Pause tạm dừng gửi frame, không điều khiển YouTube.'
-                : 'Demo có 4 bước và tự kết thúc; chọn Camera, Video hoặc Chia sẻ tab để phân tích nguồn hình ảnh thật.'}
+                  : null}
           </small>
         </Card>
         <Timeline
@@ -273,9 +266,9 @@ export function LiveAnalysisPage() {
             }) : <small>Chưa phát hiện người trong khung hình hiện tại.</small>}
           </div> : null}
         </PredictionPanel>
-        <StatCard icon={Users} label="Phiên hiện tại" value={session ? session.status : 'Chưa tạo'} meta={session?.mode ?? (mode === 'demo' ? 'DEMO' : 'LIVE')} tone="green" />
+        <StatCard icon={Users} label="Phiên hiện tại" value={session ? session.status : 'Chưa tạo'} meta="LIVE" tone="green" />
         <StatCard icon={Zap} label="Sự kiện đã nhận" value={String(history.length)} meta="Từ Backend API" />
-        <StatCard icon={Gauge} label="Chế độ xử lý" value={session?.mode ?? (mode === 'demo' ? 'DEMO' : 'LIVE')} meta="Luồng phiên hiện tại" tone="green" />
+        <StatCard icon={Gauge} label="Chế độ xử lý" value="LIVE" meta="Luồng phiên hiện tại" tone="green" />
         <StatCard icon={Box} label="Phiên bản mô hình" value={session?.modelVersion ?? 'Chưa xác định'} meta="Do backend cung cấp" />
       </div>
       {session?.mode === 'LIVE' ? <LiveMetricsPanel metrics={metrics} /> : null}

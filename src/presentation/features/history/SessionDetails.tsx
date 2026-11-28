@@ -25,7 +25,7 @@ export function SessionDetails({ session, events }: SessionDetailsProps) {
         ['Nguồn / Mode', `${session.source} / ${session.mode}`],
         ['Model Version', session.modelVersion],
         ['Model ID', session.modelId ?? 'Chưa ghi nhận'],
-        ['Demo Cursor', String(session.cursor)],
+        ...(session.mode === 'DEMO' ? [['Demo Cursor', String(session.cursor)] as [string, string]] : []),
         ['Sự kiện đã lưu', String(events.length)],
         ['Tóm tắt cuối', session.finalizationPending ? 'Đang chờ AI kết nối lại' : 'Đã hoàn tất hoặc không áp dụng'],
       ]} />

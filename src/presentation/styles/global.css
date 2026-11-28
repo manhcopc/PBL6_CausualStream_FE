@@ -64,7 +64,7 @@ svg {
   top: 0;
   min-height: 64px;
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, clamp(100px, 18vw, 240px));
   align-items: center;
   gap: 20px;
   padding: 0 32px;
@@ -103,6 +103,7 @@ svg {
   align-items: center;
   justify-content: center;
   gap: 4px;
+  min-width: 0;
 }
 
 .nav-link {
@@ -129,6 +130,24 @@ svg {
   align-items: center;
   gap: 12px;
   color: #0c2868;
+  min-width: 0;
+}
+
+.profile-cluster strong,
+.mobile-profile strong {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-cluster .icon-button {
+  flex: 0 0 auto;
+}
+
+.mobile-profile {
+  display: none;
 }
 
 .avatar,
@@ -463,6 +482,21 @@ svg {
 
 .camera-mock.compact {
   min-height: 260px;
+}
+
+.camera-empty {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 24px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.camera-empty p {
+  max-width: 30ch;
+  margin: 0;
 }
 
 .camera-mock video,
@@ -1747,6 +1781,14 @@ select,
   gap: 14px;
 }
 
+.settings-grid > * {
+  min-width: 0;
+}
+
+.settings-grid p {
+  overflow-wrap: anywhere;
+}
+
 .setting-field {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -1949,7 +1991,7 @@ select,
 
 @media (max-width: 760px) {
   .topbar {
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     min-height: 66px;
     padding: 0 14px;
   }
@@ -2000,6 +2042,27 @@ select,
 
   .profile-cluster {
     display: none;
+  }
+
+  .mobile-profile {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    padding: 12px 14px 4px;
+    border-top: 1px solid var(--border);
+    color: #0c2868;
+  }
+
+  .mobile-profile button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    width: fit-content;
+    padding: 6px 0;
+    border: 0;
+    color: inherit;
+    background: transparent;
+    font-weight: 700;
   }
 
   .main-shell {

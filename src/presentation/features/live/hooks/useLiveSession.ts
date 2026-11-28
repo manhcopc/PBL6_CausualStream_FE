@@ -12,8 +12,6 @@ import { StreamingClient, StreamingError } from '@/infrastructure/ws/StreamingCl
 import { SessionUseCases } from '@/use-cases/sessions/SessionUseCases';
 import { enqueueLiveFrame, shouldCompressFrame, type QueuedFrame } from './liveQueue';
 
-const DEMO_EVENT_COUNT = 4;
-const ADVANCE_DELAY_MS = 1_400;
 const DEFAULT_FRAME_INTERVAL_MS = 500;
 const SAMPLE_POLL_MS = 100;
 const OPENAI_BACKLOG_LIMIT = 24;
@@ -126,7 +124,6 @@ export function useLiveSession() {
   const [session, setSession] = useState<AnalysisSession | null>(null);
   const [status, setStatus] = useState<SessionStatus>('idle');
   const [history, setHistory] = useState<PredictionEvent[]>([]);
-  const [cursor, setCursor] = useState(0);
   const [error, setError] = useState('');
   const [isConnecting, setIsConnecting] = useState(false);
   const [metrics, setMetrics] = useState<LiveMetrics>(initialMetrics);
@@ -135,7 +132,6 @@ export function useLiveSession() {
   const lastRoundTripRef = useRef<number | null>(null);
   const activeSessionIdRef = useRef<string | null>(null);
   const unregisterActiveCleanupRef = useRef<(() => void) | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
   const streamClientRef = useRef<StreamingClient | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const fileVideoRef = useRef(false);
@@ -145,7 +141,6 @@ export function useLiveSession() {
   const lastCapturedTimestampRef = useRef(-1);
 
   useEffect(() => () => {
-    abortRef.current?.abort();
     streamClientRef.current?.close();
     unregisterActiveCleanupRef.current?.();
     if (activeSessionIdRef.current) {
@@ -157,36 +152,6 @@ export function useLiveSession() {
       activeSessionIdRef.current = null;
     }
   }, []);
-
-  useEffect(() => {
-    if (status !== 'running' || !session || session.mode !== 'DEMO') return;
-    if (cursor >= DEMO_EVENT_COUNT) {
-      setStatus('stopped');
-      void sessionUseCases.complete(session.id)
-        .then(() => setSession((value) => value ? { ...value, status: 'COMPLETED' } : value))
-        .catch((requestError) => setError(errorMessage(requestError)));
-      return;
-    }
-
-    const controller = new AbortController();
-    abortRef.current = controller;
-    const timeoutId = window.setTimeout(async () => {
-      try {
-        const event = await sessionUseCases.advanceDemo(session.id, cursor, controller.signal);
-        setHistory((items) => [...items, event]);
-        setCursor((value) => value + 1);
-      } catch (requestError) {
-        if (requestError instanceof ApiError && requestError.code === 'REQUEST_ABORTED') return;
-        setError(errorMessage(requestError));
-        setStatus('stopped');
-      }
-    }, cursor === 0 ? 100 : ADVANCE_DELAY_MS);
-
-    return () => {
-      window.clearTimeout(timeoutId);
-      controller.abort();
-    };
-  }, [cursor, session, status]);
 
   useEffect(() => {
     if (status !== 'running' || !session || session.mode !== 'LIVE') return;
@@ -428,75 +393,67 @@ export function useLiveSession() {
   }, [session, status]);
 
   const start = useCallback(async (
-    mode: 'demo' | 'camera' | 'video' | 'tab' | 'youtube',
+    mode: 'camera' | 'video' | 'tab' | 'youtube',
     video: HTMLVideoElement | null = null,
     modelId?: string,
   ) => {
-    abortRef.current?.abort();
     streamClientRef.current?.close();
     setIsConnecting(true);
     setError('');
     setHistory([]);
-    setCursor(0);
     setMetrics(initialMetrics);
     setObservation(null);
     setUnknownSubjects([]);
     lastRoundTripRef.current = null;
     try {
-      const created = mode !== 'demo'
-        ? await sessionUseCases.startLive(mode === 'video' || mode === 'tab' || mode === 'youtube' ? 'VIDEO' : 'CAMERA', modelId)
-        : await sessionUseCases.startDemo();
-      if (mode !== 'demo') {
-        const streamingClient = new StreamingClient(appConfig.wsBaseUrl, (value) => {
-          if (value.stream_id === created.id) setObservation(value);
-        }, (value) => {
-          if (value.stream_id === created.id) {
-            const modelMs = value.payload.model_latency_ms;
-            const stepMs = value.payload.latency_ms;
-            if (typeof modelMs === 'number' || typeof stepMs === 'number') {
-              setMetrics((current) => ({
-                ...current,
-                inferenceMs: typeof modelMs === 'number' ? modelMs : current.inferenceMs,
-                stepLatencyMs: typeof stepMs === 'number' ? stepMs : current.stepLatencyMs,
-              }));
-            }
-            setHistory((items) => {
-              const byId = new Map(items.map((event) => [event.id, event]));
-              byId.set(value.event_id, streamAnalysisToEvent(value));
-              return [...byId.values()].sort((a, b) => a.seconds - b.seconds);
-            });
+      const created = await sessionUseCases.startLive(mode === 'video' || mode === 'tab' || mode === 'youtube' ? 'VIDEO' : 'CAMERA', modelId);
+      const streamingClient = new StreamingClient(appConfig.wsBaseUrl, (value) => {
+        if (value.stream_id === created.id) setObservation(value);
+      }, (value) => {
+        if (value.stream_id === created.id) {
+          const modelMs = value.payload.model_latency_ms;
+          const stepMs = value.payload.latency_ms;
+          if (typeof modelMs === 'number' || typeof stepMs === 'number') {
+            setMetrics((current) => ({
+              ...current,
+              inferenceMs: typeof modelMs === 'number' ? modelMs : current.inferenceMs,
+              stepLatencyMs: typeof stepMs === 'number' ? stepMs : current.stepLatencyMs,
+            }));
           }
-        });
-        try {
-          await streamingClient.connect(created.id);
-          if (mode === 'video' && video) {
-            video.currentTime = 0;
-            await video.play();
-          }
-        } catch (streamError) {
-          streamingClient.close();
-          await sessionUseCases.complete(created.id).catch(() => undefined);
-          throw streamError;
+          setHistory((items) => {
+            const byId = new Map(items.map((event) => [event.id, event]));
+            byId.set(value.event_id, streamAnalysisToEvent(value));
+            return [...byId.values()].sort((a, b) => a.seconds - b.seconds);
+          });
         }
-        streamClientRef.current = streamingClient;
-        videoRef.current = video;
-        fileVideoRef.current = mode === 'video';
-        streamStartedAtRef.current = performance.now();
-        frameIndexRef.current = 0;
-        lastCapturedTimestampRef.current = -1;
+      });
+      try {
+        await streamingClient.connect(created.id);
+        if (mode === 'video' && video) {
+          video.currentTime = 0;
+          await video.play();
+        }
+      } catch (streamError) {
+        streamingClient.close();
+        await sessionUseCases.complete(created.id).catch(() => undefined);
+        throw streamError;
       }
+      streamClientRef.current = streamingClient;
+      videoRef.current = video;
+      fileVideoRef.current = mode === 'video';
+      streamStartedAtRef.current = performance.now();
+      frameIndexRef.current = 0;
+      lastCapturedTimestampRef.current = -1;
       setSession(created);
-      if (mode !== 'demo') {
-        activeSessionIdRef.current = created.id;
-        unregisterActiveCleanupRef.current?.();
-        unregisterActiveCleanupRef.current = registerActiveSessionCleanup(async () => {
-          const id = activeSessionIdRef.current;
-          if (!id) return;
-          streamClientRef.current?.close();
-          await sessionUseCases.complete(id);
-          activeSessionIdRef.current = null;
-        });
-      }
+      activeSessionIdRef.current = created.id;
+      unregisterActiveCleanupRef.current?.();
+      unregisterActiveCleanupRef.current = registerActiveSessionCleanup(async () => {
+        const id = activeSessionIdRef.current;
+        if (!id) return;
+        streamClientRef.current?.close();
+        await sessionUseCases.complete(id);
+        activeSessionIdRef.current = null;
+      });
       setStatus('running');
     } catch (requestError) {
       setError(errorMessage(requestError));
@@ -508,7 +465,6 @@ export function useLiveSession() {
 
   const pause = useCallback(async () => {
     if (!session) return;
-    abortRef.current?.abort();
     try {
       setSession(await sessionUseCases.pause(session.id));
       if (fileVideoRef.current) videoRef.current?.pause();
@@ -536,7 +492,6 @@ export function useLiveSession() {
       flushLiveRef.current();
       return;
     }
-    abortRef.current?.abort();
     streamClientRef.current?.close();
     streamClientRef.current = null;
     if (fileVideoRef.current) videoRef.current?.pause();

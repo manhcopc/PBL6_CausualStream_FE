@@ -15,15 +15,6 @@ import { HttpClient } from '@/infrastructure/http/HttpClient';
 export class CausalStreamApiRepository implements CausalStreamRepository {
   public constructor(private readonly http: HttpClient) {}
 
-  public async createDemoSession(scenarioId: string, signal?: AbortSignal): Promise<AnalysisSession> {
-    const dto = await this.http.request<SessionDto>('/api/v1/sessions', {
-      method: 'POST',
-      body: JSON.stringify({ source: 'DEMO', mode: 'DEMO', scenario_id: scenarioId }),
-      signal,
-    });
-    return causalStreamMapper.session(dto);
-  }
-
   public async createLiveSession(source: 'CAMERA' | 'VIDEO', modelId?: string, signal?: AbortSignal): Promise<AnalysisSession> {
     const dto = await this.http.request<SessionDto>('/api/v1/sessions', {
       method: 'POST',
@@ -41,15 +32,6 @@ export class CausalStreamApiRepository implements CausalStreamRepository {
   public async getSession(sessionId: string, signal?: AbortSignal): Promise<AnalysisSession> {
     const dto = await this.http.request<SessionDto>(`/api/v1/sessions/${sessionId}`, { signal });
     return causalStreamMapper.session(dto);
-  }
-
-  public async advanceDemo(sessionId: string, expectedCursor: number, signal?: AbortSignal): Promise<PredictionEvent> {
-    const dto = await this.http.request<CaptionEventDto>(`/api/v1/sessions/${sessionId}/advance`, {
-      method: 'POST',
-      body: JSON.stringify({ expected_cursor: expectedCursor }),
-      signal,
-    });
-    return causalStreamMapper.captionEvent(dto);
   }
 
   public async pauseSession(sessionId: string, signal?: AbortSignal): Promise<AnalysisSession> {

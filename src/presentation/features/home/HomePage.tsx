@@ -49,7 +49,7 @@ export function HomePage() {
         <StatCard icon={Shield} label="Phát hiện sớm" value="Chủ động" meta="Dự đoán hành động trước khi rủi ro xảy ra." />
         <StatCard icon={Zap} label="Phản hồi thời gian thực" value="Trực tiếp" meta="Cảnh báo theo ngữ cảnh thực tế." tone="green" />
         <StatCard icon={Users} label="Ứng dụng đa lĩnh vực" value="An toàn hơn" meta="Từ lao động, sức khỏe đến giáo dục." />
-        <StatCard icon={LineChartIcon} label="Dữ liệu đáng tin cậy" value="Mock rõ ràng" meta="Sẵn sàng cho giai đoạn nghiên cứu." tone="purple" />
+        <StatCard icon={LineChartIcon} label="Theo dõi kết quả" value="Lịch sử" meta="Xem lại sự kiện theo từng phiên phân tích." tone="purple" />
       </div>
     </PageShell>
   );
