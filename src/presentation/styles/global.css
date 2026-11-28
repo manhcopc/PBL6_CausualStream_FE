@@ -391,7 +391,7 @@ svg {
 
 .action-card-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 28px;
   margin-top: 32px;
 }
@@ -405,11 +405,6 @@ svg {
   border-radius: 16px;
   border: 1px solid #a9dbff;
   box-shadow: var(--shadow);
-}
-
-.mode-card.assistive {
-  color: white;
-  background: linear-gradient(135deg, #2f7bff, #1cb7f0);
 }
 
 .mode-card.research {
@@ -447,11 +442,6 @@ svg {
   border-radius: 50%;
   background: #e8f4ff;
   color: var(--blue);
-}
-
-.mode-card.assistive .round-icon {
-  color: var(--blue);
-  background: white;
 }
 
 .mode-card.research .round-icon {
@@ -764,8 +754,7 @@ svg {
 .models-grid,
 .system-grid,
 .experiment-grid,
-.settings-layout,
-.assistive-grid {
+.settings-layout {
   display: grid;
   gap: 16px;
 }
@@ -778,8 +767,7 @@ svg {
 .models-grid > *,
 .system-grid > *,
 .experiment-grid > *,
-.settings-layout > *,
-.assistive-grid > * {
+.settings-layout > * {
   min-width: 0;
 }
 
@@ -1843,28 +1831,6 @@ select,
   color: var(--muted);
 }
 
-.assistive-grid {
-  grid-template-columns: 1.15fr 0.85fr;
-}
-
-.assistive-state {
-  display: grid;
-  align-content: center;
-  gap: 20px;
-  min-height: 520px;
-}
-
-.assistive-state h2 {
-  margin: 0;
-  font-size: 46px;
-}
-
-.assistive-state p {
-  color: var(--muted);
-  font-size: 20px;
-  line-height: 1.5;
-}
-
 .setting-mini {
   display: flex;
   align-items: center;
@@ -1943,8 +1909,7 @@ select,
   .video-main-grid,
   .models-grid,
   .history-layout,
-  .settings-layout,
-  .assistive-grid {
+  .settings-layout {
     grid-template-columns: 1fr;
   }
 
@@ -2041,8 +2006,7 @@ select,
   }
 
   .page-header p,
-  .hero-copy p,
-  .assistive-state p {
+  .hero-copy p {
     font-size: 16px;
   }
 
@@ -2191,11 +2155,4 @@ select,
     gap: 10px;
   }
 
-  .assistive-state {
-    min-height: 330px;
-  }
-
-  .assistive-state h2 {
-    font-size: 32px;
-  }
 }

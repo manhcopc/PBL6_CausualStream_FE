@@ -9,7 +9,6 @@ const HistoryPage = lazy(() => import('@/presentation/features/history/HistoryPa
 const ModelComparisonPage = lazy(() => import('@/presentation/features/models/ModelComparisonPage').then((module) => ({ default: module.ModelComparisonPage })));
 const SystemDashboardPage = lazy(() => import('@/presentation/features/system/SystemDashboardPage').then((module) => ({ default: module.SystemDashboardPage })));
 const SettingsPage = lazy(() => import('@/presentation/features/settings/SettingsPage').then((module) => ({ default: module.SettingsPage })));
-const AssistivePages = lazy(() => import('@/presentation/features/assistive/AssistivePages'));
 const NotFoundPage = lazy(() => import('@/presentation/features/not-found/NotFoundPage').then((module) => ({ default: module.NotFoundPage })));
 
 export default function App() {
@@ -25,9 +24,6 @@ export default function App() {
           <Route path="/experiments/:id" element={<Navigate to="/models" replace />} />
           <Route path="/system" element={<SystemDashboardPage />} />
           <Route path="/settings" element={<SettingsPage />} />
-          <Route path="/assistive" element={<AssistivePages page="main" />} />
-          <Route path="/assistive/history" element={<AssistivePages page="history" />} />
-          <Route path="/assistive/settings" element={<AssistivePages page="settings" />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Routes>
