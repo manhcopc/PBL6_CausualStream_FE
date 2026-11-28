@@ -27,7 +27,7 @@ npm test -- --run
 
 The LIVE page supports camera, local video and YouTube tab capture. A YouTube iframe is only a player; to send frames to AI, open the video in a separate tab and select that tab in the browser's share dialog. The Backend and AI service must already be running for LIVE analysis.
 
-LIVE and Video pages load the six-model catalog from Backend and require a model choice before analysis. Models whose checkpoint files are absent are disabled. Capture cadence comes from the selected session's `frame_interval_ms`, and PBL6 chapter events appear in the timeline and session history. Demo remains available without model files. Only one distinct real model can have active sessions on the AI Service at a time.
+LIVE and Video pages load the seven-model catalog from Backend and require a model choice before analysis. Models whose checkpoint files are absent are disabled. Capture cadence comes from the selected session's `frame_interval_ms`, and PBL6 chapter events appear in the timeline and session history. Demo remains available without model files. Only one distinct real model can have active sessions on the AI Service at a time.
 
 Windows PowerShell setup from this frontend repository:
 
