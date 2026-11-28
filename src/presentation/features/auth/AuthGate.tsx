@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, type FormEvent, type Re
 import type { Session } from '@supabase/supabase-js';
 import { authEnabled, supabaseAuth } from '@/infrastructure/auth/supabaseAuth';
 import { cleanupActiveSession } from '@/infrastructure/auth/activeSession';
+import { signinErrorMessage, signupErrorMessage } from './authErrors';
 
 type Identity = { email: string; signOut: () => Promise<void> };
 const IdentityContext = createContext<Identity>({ email: 'Chế độ cục bộ', signOut: async () => {} });
@@ -54,7 +55,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
           email, password, options: { emailRedirectTo: window.location.origin },
         });
         if (signUpError) {
-          setError('Không tạo được tài khoản. Kiểm tra email, mật khẩu rồi thử lại.');
+          setError(signupErrorMessage(signUpError));
         } else if (!data.session) {
           setNotice('Nếu địa chỉ hợp lệ, Supabase sẽ gửi email xác nhận. Xác nhận email rồi đăng nhập.');
           setPassword('');
@@ -62,7 +63,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
         }
       } else {
         const { error: signInError } = await supabaseAuth.auth.signInWithPassword({ email, password });
-        if (signInError) setError('Không đăng nhập được. Kiểm tra email, mật khẩu và xác nhận email.');
+        if (signInError) setError(signinErrorMessage(signInError));
       }
     } catch {
       setError('Không kết nối được tới Supabase Auth. Hãy thử lại.');
