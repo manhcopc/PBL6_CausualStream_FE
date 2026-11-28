@@ -49,6 +49,7 @@ export const causalStreamMapper = {
       endedAt: dto.ended_at,
       cursor: dto.demo_cursor,
       lastFrameIndex: dto.last_frame_index,
+      finalizationPending: dto.finalization_pending ?? false,
     };
   },
 

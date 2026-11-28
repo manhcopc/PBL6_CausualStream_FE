@@ -16,6 +16,8 @@ npm run dev
 
 Set `VITE_API_BASE_URL` in `.env.local` to the Backend origin, for example `http://127.0.0.1:8000`. The WebSocket URL is derived from that origin. Open the URL printed by Vite (normally `http://127.0.0.1:5173`).
 
+Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` from the same Supabase project as Backend to sign in. For isolated local development only, set `VITE_AUTH_MODE=disabled` and Backend `AUTH_MODE=disabled`. Never put a Supabase service role key in a `VITE_` variable.
+
 ## Verify
 
 ```bash

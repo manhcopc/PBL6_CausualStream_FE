@@ -50,6 +50,7 @@ export type AnalysisSession = {
   endedAt: string | null;
   cursor: number;
   lastFrameIndex: number | null;
+  finalizationPending: boolean;
 };
 
 export type SessionPage = {
@@ -98,6 +99,7 @@ export type ModelCatalogItem = {
   inference_interval_ms: number;
   output_types: string[];
   latency_benchmark?: ModelLatencyBenchmark | null;
+  training_evaluation?: Array<{ dataset: string; epoch: number | null; metrics: Record<string, number>; source: string }>;
 };
 
 export type SystemStatus = {

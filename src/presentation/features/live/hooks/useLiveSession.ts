@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { getAccessToken } from '@/infrastructure/auth/supabaseAuth';
+import { registerActiveSessionCleanup } from '@/infrastructure/auth/activeSession';
 import type { StreamAnalysisEventDto, StreamCaptionDto, StreamObservationDto, StreamResponseDto } from '@/adapters/api/contracts';
 import { formatEventTimestamp } from '@/adapters/mappers/causalStreamMapper';
 import { segmentLabels } from '@/domain/entities/analysis';
@@ -132,6 +134,7 @@ export function useLiveSession() {
   const [unknownSubjects, setUnknownSubjects] = useState<string[]>([]);
   const lastRoundTripRef = useRef<number | null>(null);
   const activeSessionIdRef = useRef<string | null>(null);
+  const unregisterActiveCleanupRef = useRef<(() => void) | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const streamClientRef = useRef<StreamingClient | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -144,10 +147,13 @@ export function useLiveSession() {
   useEffect(() => () => {
     abortRef.current?.abort();
     streamClientRef.current?.close();
+    unregisterActiveCleanupRef.current?.();
     if (activeSessionIdRef.current) {
-      void fetch(`${appConfig.apiBaseUrl}/api/v1/sessions/${encodeURIComponent(activeSessionIdRef.current)}`, {
+      const sessionId = activeSessionIdRef.current;
+      void getAccessToken().then((token) => fetch(`${appConfig.apiBaseUrl}/api/v1/sessions/${encodeURIComponent(sessionId)}`, {
         method: 'DELETE', keepalive: true,
-      }).catch(() => undefined);
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      })).catch(() => undefined);
       activeSessionIdRef.current = null;
     }
   }, []);
@@ -206,9 +212,10 @@ export function useLiveSession() {
       setStatus('stopped');
       streamClientRef.current?.close();
       void sessionUseCases.complete(session.id)
-        .then(() => {
+        .then((result) => {
           activeSessionIdRef.current = null;
           setSession((value) => value ? { ...value, status: 'COMPLETED' } : value);
+          if (result.finalizationPending) setError('Phiên đã dừng. Backend sẽ thử lấy tóm tắt cuối khi AI kết nối lại.');
         })
         .catch((requestError) => setError(errorMessage(requestError)));
     };
@@ -341,9 +348,10 @@ export function useLiveSession() {
         setStatus('stopped');
         streamClientRef.current?.close();
         void sessionUseCases.complete(session.id)
-          .then(() => {
+          .then((result) => {
             activeSessionIdRef.current = null;
             setSession((value) => value ? { ...value, status: 'COMPLETED' } : value);
+            if (result.finalizationPending) setError('Phiên đã dừng. Backend sẽ thử lấy tóm tắt cuối khi AI kết nối lại.');
           })
           .catch(() => undefined);
         return;
@@ -478,7 +486,17 @@ export function useLiveSession() {
         lastCapturedTimestampRef.current = -1;
       }
       setSession(created);
-      if (mode !== 'demo') activeSessionIdRef.current = created.id;
+      if (mode !== 'demo') {
+        activeSessionIdRef.current = created.id;
+        unregisterActiveCleanupRef.current?.();
+        unregisterActiveCleanupRef.current = registerActiveSessionCleanup(async () => {
+          const id = activeSessionIdRef.current;
+          if (!id) return;
+          streamClientRef.current?.close();
+          await sessionUseCases.complete(id);
+          activeSessionIdRef.current = null;
+        });
+      }
       setStatus('running');
     } catch (requestError) {
       setError(errorMessage(requestError));
@@ -526,9 +544,10 @@ export function useLiveSession() {
     setObservation(null);
     if (!session) return;
     try {
-      await sessionUseCases.complete(session.id);
+      const result = await sessionUseCases.complete(session.id);
       activeSessionIdRef.current = null;
       setSession((value) => value ? { ...value, status: 'COMPLETED' } : value);
+      if (result.finalizationPending) setError('Phiên đã dừng. Backend sẽ thử lấy tóm tắt cuối khi AI kết nối lại.');
     } catch (requestError) {
       setError(errorMessage(requestError));
     }

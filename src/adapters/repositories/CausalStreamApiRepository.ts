@@ -60,8 +60,9 @@ export class CausalStreamApiRepository implements CausalStreamRepository {
     return this.changeSessionState(sessionId, 'resume', signal);
   }
 
-  public async completeSession(sessionId: string, signal?: AbortSignal): Promise<void> {
-    await this.http.request(`/api/v1/sessions/${sessionId}`, { method: 'DELETE', signal });
+  public async completeSession(sessionId: string, signal?: AbortSignal): Promise<{ finalizationPending: boolean }> {
+    const response = await this.http.request<{ finalization_pending?: boolean }>(`/api/v1/sessions/${sessionId}`, { method: 'DELETE', signal });
+    return { finalizationPending: response.finalization_pending ?? false };
   }
 
   public async listSessions(query: SessionQuery = {}, signal?: AbortSignal): Promise<SessionPage> {

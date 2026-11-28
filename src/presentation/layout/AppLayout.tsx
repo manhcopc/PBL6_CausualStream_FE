@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
-import { Bell, Box, Camera, ChevronDown, Clock3, Home, Menu, Settings, SlidersHorizontal, Video } from 'lucide-react';
+import { Box, Camera, Clock3, Home, LogOut, Menu, Settings, SlidersHorizontal, Video } from 'lucide-react';
+import { useIdentity } from '@/presentation/features/auth/AuthGate';
+import { authEnabled } from '@/infrastructure/auth/supabaseAuth';
 
 const navItems = [
   { path: '/', label: 'Trang chủ', icon: Home },
@@ -9,7 +11,7 @@ const navItems = [
   { path: '/history', label: 'Lịch sử', icon: Clock3 },
   { path: '/models', label: 'Mô hình đang chạy', icon: Box },
   { path: '/system', label: 'Hệ thống', icon: Settings },
-  { path: '/settings', label: 'Cài đặt', icon: SlidersHorizontal },
+  { path: '/settings', label: 'Tài khoản', icon: SlidersHorizontal },
 ] as const;
 
 export function AppLayout() {
@@ -23,6 +25,7 @@ export function AppLayout() {
 
 function Header() {
   const [open, setOpen] = useState(false);
+  const identity = useIdentity();
   return (
     <header className="topbar">
       <Link to="/" className="brand" aria-label="CausalStream home"><span className="brand-mark">∞</span><span>CausalStream</span></Link>
@@ -42,7 +45,7 @@ function Header() {
           </NavLink>
         ))}
       </nav>
-      <div className="profile-cluster"><button className="icon-button" aria-label="Thông báo"><Bell size={22} /><span className="notification-dot" /></button><div className="avatar">NM</div><strong>Nguyễn Minh</strong><ChevronDown size={18} /></div>
+      <div className="profile-cluster"><strong>{identity.email}</strong>{authEnabled ? <button className="icon-button" type="button" aria-label="Đăng xuất" title="Đăng xuất" onClick={() => { void identity.signOut(); }}><LogOut size={20} /></button> : null}</div>
     </header>
   );
 }

@@ -18,6 +18,14 @@ const outputLabel: Record<string, string> = {
 };
 const modelStatus = (model: ModelCatalogItem): string => !model.available
   ? 'Thiếu trọng số' : model.loaded ? 'Đã nạp vào bộ nhớ' : 'Có thể chọn, chưa nạp';
+const metricLabel: Record<string, string> = {
+  bleu1: 'BLEU-1', bleu2: 'BLEU-2', bleu3: 'BLEU-3', bleu4: 'BLEU-4',
+  meteor: 'METEOR', rouge_l: 'ROUGE-L', cider: 'CIDEr',
+  boundary_f1_4s: 'Boundary F1 @4s',
+  boundary_f1_4s_uca: 'Boundary F1 @4s · UCA',
+  boundary_f1_4s_charades: 'Boundary F1 @4s · Charades',
+};
+const formatScore = (value: number) => new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 4 }).format(value);
 
 export function ModelComparisonPage() {
   const { system, error: overviewError, isLoading: overviewLoading, refresh } = useBackendOverview();
@@ -107,6 +115,16 @@ export function ModelComparisonPage() {
           {selected.latency_benchmark.mps_experimental ? <p>MPS của model này dùng phép toán dự phòng trên CPU trong thử nghiệm; runtime hiện tại chạy CPU.</p> : null}
           <small>Nguồn: {selected.latency_benchmark.source}. Đầu vào các nhóm model khác nhau nên không dùng số này để kết luận model nào tốt hơn về chất lượng.</small>
         </Card> : null}
+        {selected.training_evaluation?.length ? <Card className="model-training-card">
+          <CardTitle icon={BarChart3} title="Kết quả đánh giá khi huấn luyện" />
+          {selected.training_evaluation.map((snapshot) => <section key={snapshot.dataset}>
+            <h3>{snapshot.dataset}{snapshot.epoch != null ? ` · epoch ${snapshot.epoch}` : ''}</h3>
+            <div className="training-metrics">{Object.entries(snapshot.metrics).map(([key, value]) =>
+              <div key={key}><span>{metricLabel[key] ?? key}</span><strong>{formatScore(value)}</strong></div>)}</div>
+            <small>Nguồn: {snapshot.source}</small>
+          </section>)}
+          <p>Các số đo dùng tập dữ liệu và định nghĩa metric khác nhau; không so sánh trực tiếp chất lượng giữa các model từ những giá trị này.</p>
+        </Card> : <div className="notice">Chưa có kết quả đánh giá khi huấn luyện được xác minh cho model này.</div>}
         {!activityLoading && activity?.sessionCount === 0 ? <div className="notice">
           Chưa có phiên LIVE nào được lưu cho model này. Metric vận hành sẽ xuất hiện sau khi chạy phân tích.
         </div> : null}
@@ -127,7 +145,7 @@ export function ModelComparisonPage() {
         <Card className="model-sample-card">
           <CardTitle icon={FileText} title="Phạm vi số liệu" />
           <p>Số phiên là tổng phiên LIVE của model này. Số sự kiện và P50/P95 lấy từ tối đa 5 phiên gần nhất. Thời gian model và bước xử lý do AI trả về, chưa gồm mạng. AI nạp model được chọn khi bắt đầu phiên.</p>
-          <p>Backend hiện chưa cung cấp kết quả đánh giá Accuracy/F1 đã kiểm chứng cho sáu model.</p>
+          <p>Chỉ hiển thị metric train có trong manifest nguồn; các model chưa có manifest đánh giá sẽ để trống.</p>
           <Link to={`/history?model_id=${encodeURIComponent(selected.model_id)}`} className="text-link">Xem lịch sử phiên của model</Link>
         </Card>
       </> : !catalogLoading && !catalogError ? <Card><p>Chưa có model trong danh mục.</p></Card> : null}

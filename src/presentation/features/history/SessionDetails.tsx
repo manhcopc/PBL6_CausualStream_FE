@@ -27,6 +27,7 @@ export function SessionDetails({ session, events }: SessionDetailsProps) {
         ['Model ID', session.modelId ?? 'Chưa ghi nhận'],
         ['Demo Cursor', String(session.cursor)],
         ['Sự kiện đã lưu', String(events.length)],
+        ['Tóm tắt cuối', session.finalizationPending ? 'Đang chờ AI kết nối lại' : 'Đã hoàn tất hoặc không áp dụng'],
       ]} />
       {events.length ? <Timeline events={events} activeId={events[events.length - 1]?.id} /> : null}
     </Card>

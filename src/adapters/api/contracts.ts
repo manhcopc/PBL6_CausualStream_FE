@@ -15,6 +15,7 @@ export interface SessionDto {
   ended_at: string | null;
   demo_cursor: number;
   last_frame_index: number | null;
+  finalization_pending?: boolean;
 }
 
 export interface SessionListDto { items: SessionDto[]; total: number; limit: number; offset: number }

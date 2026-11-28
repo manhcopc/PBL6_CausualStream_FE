@@ -1,3 +1,5 @@
+import { getAccessToken } from '@/infrastructure/auth/supabaseAuth';
+
 export class ApiError extends Error {
   public constructor(
     public readonly code: string,
@@ -28,10 +30,11 @@ export class HttpClient {
       : timeoutController.signal;
 
     try {
+      const token = await getAccessToken();
       const response = await fetch(`${this.baseUrl}${path}`, {
         ...init,
         signal,
-        headers: { 'Content-Type': 'application/json', ...init.headers },
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...init.headers },
       });
       const payload = await this.parseBody(response);
       if (!response.ok) {

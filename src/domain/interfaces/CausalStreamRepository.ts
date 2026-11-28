@@ -8,7 +8,7 @@ export interface CausalStreamRepository {
   advanceDemo(sessionId: string, expectedCursor: number, signal?: AbortSignal): Promise<PredictionEvent>;
   pauseSession(sessionId: string, signal?: AbortSignal): Promise<AnalysisSession>;
   resumeSession(sessionId: string, signal?: AbortSignal): Promise<AnalysisSession>;
-  completeSession(sessionId: string, signal?: AbortSignal): Promise<void>;
+  completeSession(sessionId: string, signal?: AbortSignal): Promise<{ finalizationPending: boolean }>;
   listSessions(query?: SessionQuery, signal?: AbortSignal): Promise<SessionPage>;
   listSessionEvents(sessionId: string, signal?: AbortSignal): Promise<PredictionEvent[]>;
   getModelInfo(signal?: AbortSignal): Promise<ModelInfo>;
