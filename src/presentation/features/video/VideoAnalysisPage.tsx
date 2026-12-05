@@ -85,7 +85,7 @@ export function VideoAnalysisPage() {
       <div className="video-top-grid">
         <Card className="upload-card">
           <label
-            className="drop-zone"
+            className={`drop-zone ${file ? 'is-compact' : ''}`}
             onDragOver={(event) => event.preventDefault()}
             onDrop={(event) => {
               event.preventDefault();
@@ -98,10 +98,12 @@ export function VideoAnalysisPage() {
               disabled={running}
               onChange={(event) => chooseFile(event.target.files?.[0])}
             />
-            <CloudUpload size={72} aria-hidden="true" />
-            <strong>{file?.name ?? 'Chọn video để phân tích'}</strong>
-            <span>Kéo và thả video vào đây hoặc chọn tệp từ thiết bị.</span>
-            <small>Hỗ trợ MP4, WebM, MOV. Tối đa 500 MB. Video được đọc cục bộ trên trình duyệt; chỉ các khung hình mẫu được gửi để phân tích.</small>
+            <CloudUpload size={file ? 32 : 64} aria-hidden="true" />
+            <div className="drop-zone-copy">
+              <strong>{file?.name ?? 'Chọn video để phân tích'}</strong>
+              <span>{file ? 'Bấm hoặc kéo thả video khác để thay đổi tệp.' : 'Kéo và thả video vào đây hoặc chọn tệp từ thiết bị.'}</span>
+              {!file ? <small>Hỗ trợ MP4, WebM, MOV. Tối đa 500 MB. Video được đọc cục bộ trên trình duyệt; chỉ các khung hình mẫu được gửi để phân tích.</small> : null}
+            </div>
           </label>
         </Card>
         <Card>

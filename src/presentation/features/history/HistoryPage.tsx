@@ -181,7 +181,7 @@ export function HistoryPage() {
             <Card className="table-card">
               <CardTitle icon={FileText} title={isLoading ? 'Đang tải danh sách sự kiện...' : `Sự kiện đã lưu (${filtered.length})`} />
               <div className="table-wrap">
-                <table>
+                <table className="history-table">
                   <thead><tr><th>#</th><th>Phiên</th><th>Thời gian</th><th>Người</th><th>Loại kết quả</th><th>Trạng thái</th><th>Nội dung</th><th>Mô hình</th><th>Suy luận</th><th>Bước xử lý</th></tr></thead>
                   <tbody>
                     {filtered.map((event, index) => (
@@ -192,10 +192,10 @@ export function HistoryPage() {
                         <td>{event.subjectTrackId ?? 'Toàn cảnh'}</td>
                         <td>{event.action}</td>
                         <td><Pill tone={event.captionDecision === 'WITHDRAW' ? 'amber' : event.captionDecision === 'REVISE' ? 'blue' : event.captionDecision === 'WAIT' ? 'gray' : 'green'}>{event.segmentStatus ? event.action : event.captionDecision ?? event.decision}</Pill></td>
-                        <td>{event.message}{event.eventType ? <AnalysisEventDetails event={event} compact /> : null}</td>
+                        <td className="col-message">{event.message}{event.eventType ? <AnalysisEventDetails event={event} compact /> : null}</td>
                         <td>{event.modelId ?? selectedSession?.modelId ?? selectedSession?.modelVersion ?? '—'}</td>
                         <td>{event.inferenceMs == null ? '—' : `${event.inferenceMs} ms`}</td>
-                        <td>{event.eventType === 'micro_step' && event.processingDelayMs != null ? `${event.processingDelayMs} ms` : '—'}</td>
+                        <td className="col-compact">{event.eventType === 'micro_step' && event.processingDelayMs != null ? `${event.processingDelayMs} ms` : '—'}</td>
                       </tr>
                     ))}
                   </tbody>

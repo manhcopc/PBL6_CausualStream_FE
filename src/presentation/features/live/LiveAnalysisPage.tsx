@@ -236,30 +236,32 @@ export function LiveAnalysisPage() {
                 : 'Player nhúng chỉ để xem trước. Khung hình phân tích lấy từ tab YouTube bạn chia sẻ.'}
           </small>
         </Card>
-        <Timeline
-          events={history}
-          activeId={current?.id}
-          showPending={status === 'running' && session?.modelVersion.startsWith('openai:')}
-        />
+        <div className="live-results-stack">
+          <Timeline
+            events={history}
+            activeId={current?.id}
+            showPending={status === 'running' && session?.modelVersion.startsWith('openai:')}
+          />
+          <PredictionPanel event={current} status={status}>
+            {current?.eventType ? <AnalysisEventDetails event={current} /> : null}
+            {session?.mode === 'LIVE' && observation ? <div className="person-caption-list">
+              <strong>Người đang quan sát ({observation.number_of_persons_detected})</strong>
+              {observation.persons.length ? observation.persons.map((person) => {
+                const caption = latestCaptionByPerson.get(`${person.track_id}:${person.generation}`);
+                const unknown = unknownSubjects.includes(`${person.track_id}:${person.generation}`);
+                return <div className="person-caption-row" key={`${person.track_id}:${person.generation}`}>
+                  <span>{person.track_id}</span>
+                  <p>{person.caption || (unknown ? 'Chưa rõ hành động của người này.' : caption ? `${caption.message} (${caption.timestamp})` : 'Đang chờ mô tả cho người này.')}
+                    {person.action && person.action !== 'unknown' ? ` · ${person.action}` : ''}
+                    {person.role && person.role !== 'unknown' ? ` · ${person.role}` : ''}
+                    {person.carry?.length ? ` · ${person.carry.join(', ')}` : ''}</p>
+                </div>;
+              }) : <small>Chưa phát hiện người trong khung hình hiện tại.</small>}
+            </div> : null}
+          </PredictionPanel>
+        </div>
       </div>
       <div className="dashboard-row">
-        <PredictionPanel event={current} status={status}>
-          {current?.eventType ? <AnalysisEventDetails event={current} /> : null}
-          {session?.mode === 'LIVE' && observation ? <div className="person-caption-list">
-            <strong>Người đang quan sát ({observation.number_of_persons_detected})</strong>
-            {observation.persons.length ? observation.persons.map((person) => {
-              const caption = latestCaptionByPerson.get(`${person.track_id}:${person.generation}`);
-              const unknown = unknownSubjects.includes(`${person.track_id}:${person.generation}`);
-              return <div className="person-caption-row" key={`${person.track_id}:${person.generation}`}>
-                <span>{person.track_id}</span>
-                <p>{person.caption || (unknown ? 'Chưa rõ hành động của người này.' : caption ? `${caption.message} (${caption.timestamp})` : 'Đang chờ mô tả cho người này.')}
-                  {person.action && person.action !== 'unknown' ? ` · ${person.action}` : ''}
-                  {person.role && person.role !== 'unknown' ? ` · ${person.role}` : ''}
-                  {person.carry?.length ? ` · ${person.carry.join(', ')}` : ''}</p>
-              </div>;
-            }) : <small>Chưa phát hiện người trong khung hình hiện tại.</small>}
-          </div> : null}
-        </PredictionPanel>
         <StatCard icon={Users} label="Trạng thái phiên" value={session ? session.status : 'Chưa tạo'} meta="Luồng trực tiếp" tone="green" />
         <StatCard icon={Zap} label="Sự kiện đã nhận" value={String(history.length)} meta="Cập nhật trực tiếp" />
         <StatCard icon={Box} label="Mô hình đang dùng" value={session?.modelVersion ?? 'Chưa chọn'} meta="Phiên bản suy luận" />

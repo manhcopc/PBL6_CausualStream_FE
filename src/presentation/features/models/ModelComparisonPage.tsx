@@ -102,30 +102,36 @@ export function ModelComparisonPage() {
       </div>
 
       {selected ? <>
-        <Card className="model-overview-card">
-          <CardTitle icon={Box} title={selected.name} action={<Pill tone={selected.loaded ? 'green' : selected.available ? 'blue' : 'amber'}>{modelStatus(selected)}</Pill>} />
-          <InfoRows rows={[
-            ['Model ID', selected.model_id],
-            ['Khung hình đầu vào', String(selected.sample_frames)],
-            ['Nhịp lấy khung hình', formatMs(selected.frame_interval_ms)],
-            ['Cửa sổ phân tích', formatMs(selected.window_ms)],
-            ['Khoảng cách suy luận', formatMs(selected.inference_interval_ms)],
-            ['Loại kết quả', selected.output_types.map((type) => outputLabel[type] ?? type).join(', ')],
-            ['Hỗ trợ streaming', selected.streaming_ready ? 'Có' : 'Không'],
-            ['Phiên LIVE gần nhất', formatDate(activity?.lastSessionAt)],
-          ]} />
-        </Card>
-        {selected.latency_benchmark ? <Card className="model-benchmark-card">
-          <CardTitle icon={Clock3} title="Benchmark độ trễ trên MacBook" />
-          <div className="summary-grid model-benchmark-grid">
-            <StatCard icon={Clock3} label="CPU · trung vị" value={formatMs(selected.latency_benchmark.cpu_median_ms)} meta={`${selected.latency_benchmark.observations} lần đo`} tone="blue" />
-            <StatCard icon={Clock3} label={selected.latency_benchmark.mps_experimental ? 'MPS thử nghiệm · trung vị' : 'MPS · trung vị'} value={formatMs(selected.latency_benchmark.mps_median_ms)} meta={selected.latency_benchmark.input_description} tone="purple" />
-          </div>
-          <p>Đo trên {selected.latency_benchmark.hardware} ngày {selected.latency_benchmark.measured_at}. Chỉ tính suy luận, chưa gồm thu frame, mạng hoặc các bước xử lý khác.</p>
-          {selected.latency_benchmark.mps_experimental ? <p>MPS của model này dùng phép toán dự phòng trên CPU trong thử nghiệm; runtime hiện tại chạy CPU.</p> : null}
-          <small>Nguồn: {selected.latency_benchmark.source}. Đầu vào các nhóm model khác nhau nên không dùng số này để kết luận model nào tốt hơn về chất lượng.</small>
-        </Card> : null}
-        {selected.model_id === 'causal_edge_live' ? <Card className="model-benchmark-card">
+        <div className="model-detail-grid">
+          <Card className="model-overview-card">
+            <CardTitle icon={Box} title={selected.name} action={<Pill tone={selected.loaded ? 'green' : selected.available ? 'blue' : 'amber'}>{modelStatus(selected)}</Pill>} />
+            <InfoRows rows={[
+              ['Model ID', selected.model_id],
+              ['Khung hình đầu vào', String(selected.sample_frames)],
+              ['Nhịp lấy khung hình', formatMs(selected.frame_interval_ms)],
+              ['Cửa sổ phân tích', formatMs(selected.window_ms)],
+              ['Khoảng cách suy luận', formatMs(selected.inference_interval_ms)],
+              ['Loại kết quả', selected.output_types.map((type) => outputLabel[type] ?? type).join(', ')],
+              ['Hỗ trợ streaming', selected.streaming_ready ? 'Có' : 'Không'],
+              ['Phiên LIVE gần nhất', formatDate(activity?.lastSessionAt)],
+            ]} />
+          </Card>
+          {selected.latency_benchmark ? <Card className="model-benchmark-card">
+            <CardTitle icon={Clock3} title="Benchmark độ trễ trên MacBook" />
+            <div className="summary-grid model-benchmark-grid">
+              <StatCard icon={Clock3} label="CPU · trung vị" value={formatMs(selected.latency_benchmark.cpu_median_ms)} meta={`${selected.latency_benchmark.observations} lần đo`} tone="blue" />
+              <StatCard icon={Clock3} label={selected.latency_benchmark.mps_experimental ? 'MPS thử nghiệm · trung vị' : 'MPS · trung vị'} value={formatMs(selected.latency_benchmark.mps_median_ms)} meta={selected.latency_benchmark.input_description} tone="purple" />
+            </div>
+            <p>Đo trên {selected.latency_benchmark.hardware} ngày {selected.latency_benchmark.measured_at}. Chỉ tính suy luận, chưa gồm thu frame, mạng hoặc các bước xử lý khác.</p>
+            {selected.latency_benchmark.mps_experimental ? <p>MPS của model này dùng phép toán dự phòng trên CPU trong thử nghiệm; runtime hiện tại chạy CPU.</p> : null}
+            <small>Nguồn: {selected.latency_benchmark.source}. Đầu vào các nhóm model khác nhau nên không dùng số này để kết luận model nào tốt hơn về chất lượng.</small>
+          </Card> : selected.model_id === 'causal_edge_live' ? <Card className="model-benchmark-card">
+            <CardTitle icon={Clock3} title="Đo thử trên MacBook M4 Pro" />
+            <p>Với 6 giây đầu của video1.mp4 ở 640×360, pipeline lai MPS/CPU mất 10,57 giây khi phân tích sâu tối đa 4 người. Tất cả người được phát hiện vẫn có khung nhận diện.</p>
+            <small>Đây là một lần đo có tính lượt suy luận đầu tiên, chưa tính thời gian nạp trọng số và chưa phải điểm đánh giá độ chính xác hoặc tốc độ bảo đảm cho mọi video.</small>
+          </Card> : null}
+        </div>
+        {selected.latency_benchmark && selected.model_id === 'causal_edge_live' ? <Card className="model-benchmark-card">
           <CardTitle icon={Clock3} title="Đo thử trên MacBook M4 Pro" />
           <p>Với 6 giây đầu của video1.mp4 ở 640×360, pipeline lai MPS/CPU mất 10,57 giây khi phân tích sâu tối đa 4 người. Tất cả người được phát hiện vẫn có khung nhận diện.</p>
           <small>Đây là một lần đo có tính lượt suy luận đầu tiên, chưa tính thời gian nạp trọng số và chưa phải điểm đánh giá độ chính xác hoặc tốc độ bảo đảm cho mọi video.</small>
