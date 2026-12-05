@@ -17,6 +17,7 @@ export function LocalAuthGate({ children }: { children: ReactNode }) {
   const [view, setView] = useState<View>('sign-in');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [resetToken, setResetToken] = useState('');
   const [verifyToken, setVerifyToken] = useState('');
   const [error, setError] = useState('');
@@ -105,11 +106,32 @@ export function LocalAuthGate({ children }: { children: ReactNode }) {
     <p>Mỗi tài khoản có lịch sử phân tích riêng.</p>
     {view !== 'reset-confirm' && view !== 'verify-confirm' ? <label>Email<input type="email" autoComplete="username"
       value={email} onChange={(event) => setEmail(event.target.value)} required /></label> : null}
-    {view !== 'reset-request' && view !== 'sign-up' ? <label>Mật khẩu<input type="password"
-      autoComplete={view === 'sign-in' ? 'current-password' : 'new-password'} minLength={view === 'sign-in' ? 1 : 12}
-      value={password} onChange={(event) => setPassword(event.target.value)} required /></label> : null}
-    {error ? <p role="alert">{error}</p> : null}
-    {notice ? <p role="status">{notice}</p> : null}
+    {view !== 'reset-request' && view !== 'sign-up' ? <label>
+      Mật khẩu
+      <div className="auth-password-field">
+        <input
+          type={showPassword ? 'text' : 'password'}
+          autoComplete={view === 'sign-in' ? 'current-password' : 'new-password'}
+          minLength={view === 'sign-in' ? 1 : 12}
+          placeholder={view === 'sign-in' ? 'Nhập mật khẩu' : 'Tối thiểu 12 ký tự'}
+          aria-describedby={view !== 'sign-in' ? 'auth-password-hint' : undefined}
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+          required
+        />
+        <button
+          type="button"
+          className="auth-password-toggle"
+          aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+          onClick={() => setShowPassword((value) => !value)}
+        >
+          {showPassword ? 'Ẩn' : 'Hiện'}
+        </button>
+      </div>
+      {view !== 'sign-in' ? <small id="auth-password-hint" className="auth-hint">Mật khẩu mới cần tối thiểu 12 ký tự.</small> : null}
+    </label> : null}
+    {error ? <p className="auth-alert" role="alert">{error}</p> : null}
+    {notice ? <p className="auth-notice" role="status">{notice}</p> : null}
     <button type="submit" disabled={submitting}>{submitting ? 'Đang xử lý...' : title}</button>
     {view !== 'sign-in' ? <button type="button" className="auth-switch" onClick={() => {
       setView('sign-in'); setError(''); setPassword('');

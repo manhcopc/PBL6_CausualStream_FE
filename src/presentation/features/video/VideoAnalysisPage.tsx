@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, CloudUpload, Download, Play, Square, Video } from 'lucide-react';
+import { CheckCircle2, CloudUpload, Download, Pause, Play, Square, Video } from 'lucide-react';
 import {
   Button, Card, CardTitle, InfoRows, PageHeader, PageShell, Pill,
   PredictionPanel, PredictionTable, Timeline,
@@ -28,7 +28,10 @@ export function VideoAnalysisPage() {
   const [duration, setDuration] = useState('');
   const [fileError, setFileError] = useState('');
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const { session, status, history, error, isConnecting, metrics, observation, videoBuffering, start, stop } = useLiveSession();
+  const {
+    session, status, history, error, isConnecting, metrics, observation,
+    videoBuffering, reconnectAttempt, maxReconnectAttempts, start, pause, resume, stop,
+  } = useLiveSession();
   const running = status === 'running' || status === 'paused' || isConnecting;
   const current = history[history.length - 1];
 
@@ -36,10 +39,20 @@ export function VideoAnalysisPage() {
     if (url) URL.revokeObjectURL(url);
   }, [url]);
 
+  useEffect(() => {
+    if (!running) return;
+    const warnOnUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warnOnUnload);
+    return () => window.removeEventListener('beforeunload', warnOnUnload);
+  }, [running]);
+
   const chooseFile = (selected?: File) => {
     if (!selected || running) return;
     if (!selected.type.startsWith('video/')) {
-      setFileError('Vui lòng chọn tệp video.');
+      setFileError('Vui lòng chọn tệp video hợp lệ (MP4, WebM hoặc MOV).');
       return;
     }
     if (selected.size > MAX_VIDEO_SIZE) {
@@ -57,13 +70,18 @@ export function VideoAnalysisPage() {
       <PageHeader
         eyebrow="Phân tích video"
         title={<>Phân tích <span>video</span></>}
-        description="Phát video trong trình duyệt và lấy mẫu khung hình theo model đã chọn."
-        action={<Pill tone={session?.mode === 'LIVE' ? 'green' : 'blue'}>{session?.modelVersion ?? 'Chưa kết nối model'}</Pill>}
+        description="Phát video ngay trên trình duyệt, lấy mẫu khung hình theo mô hình đã chọn và xuất kết quả."
+        action={<Pill tone={session?.mode === 'LIVE' ? 'green' : 'blue'}>{session?.modelVersion ?? 'Chưa chọn mô hình'}</Pill>}
       />
-      {fileError ? <div className="notice warning">{fileError}</div> : null}
-      {error ? <div className="notice warning">{error}</div> : null}
-      {videoBuffering ? <div className="notice">Video đang tạm dừng để AI xử lý các frame đã gửi; video sẽ tự phát tiếp.</div> : null}
-      <p className="video-live-hint">Muốn thử livestream YouTube? <Link to="/live" className="text-link">Mở Phân tích trực tiếp</Link>.</p>
+      {reconnectAttempt > 0 ? (
+        <div className="notice warning" role="status">
+          <strong>Mất kết nối luồng tạm thời:</strong> Đang tự kết nối lại (lần {reconnectAttempt}/{maxReconnectAttempts})...
+        </div>
+      ) : null}
+      {fileError ? <div className="notice warning" role="alert">{fileError}</div> : null}
+      {error ? <div className="notice warning" role="alert">{error}</div> : null}
+      {videoBuffering ? <div className="notice" role="status">Video đang tạm dừng để AI xử lý xong các khung hình đã gửi; video sẽ tự phát tiếp.</div> : null}
+      <p className="video-live-hint">Muốn phân tích camera hoặc livestream YouTube? <Link to="/live" className="text-link">Mở Phân tích trực tiếp</Link>.</p>
       <div className="video-top-grid">
         <Card className="upload-card">
           <label
@@ -80,10 +98,10 @@ export function VideoAnalysisPage() {
               disabled={running}
               onChange={(event) => chooseFile(event.target.files?.[0])}
             />
-            <CloudUpload size={72} />
+            <CloudUpload size={72} aria-hidden="true" />
             <strong>{file?.name ?? 'Chọn video để phân tích'}</strong>
             <span>Kéo và thả video vào đây hoặc chọn tệp từ thiết bị.</span>
-            <small>Hỗ trợ MP4, WebM, MOV. Tối đa 500 MB. Video chỉ được đọc trong trình duyệt; Backend nhận các khung hình.</small>
+            <small>Hỗ trợ MP4, WebM, MOV. Tối đa 500 MB. Video được đọc cục bộ trên trình duyệt; chỉ các khung hình mẫu được gửi để phân tích.</small>
           </label>
         </Card>
         <Card>
@@ -93,10 +111,10 @@ export function VideoAnalysisPage() {
             ['Thời lượng', duration || 'Chưa xác định'],
             ['Trạng thái', session?.status ?? 'Chưa bắt đầu'],
             ['Mô hình', session?.modelVersion ?? 'Chưa kết nối'],
-            ['Caption đã nhận', String(history.filter((event) => event.captionDecision === 'EMIT').length)],
+            ['Mô tả đã nhận', String(history.filter((event) => event.captionDecision === 'EMIT').length)],
           ]} />
           {session?.status === 'COMPLETED'
-            ? <div className="notice success"><CheckCircle2 /> Phiên đã hoàn tất; caption được lưu trong lịch sử Backend.</div>
+            ? <div className="notice success" role="status"><CheckCircle2 aria-hidden="true" /> Phiên đã hoàn tất; kết quả đã được lưu trong <Link to="/history" className="text-link">Lịch sử</Link>.</div>
             : null}
         </Card>
       </div>
@@ -113,16 +131,21 @@ export function VideoAnalysisPage() {
               onLoadedMetadata={(event) => setDuration(formatDuration(event.currentTarget.duration))}
             />
             {session?.mode === 'LIVE' ? <PersonOverlay videoRef={videoRef} observation={observation} fileVideo /> : null}
-          </div> : <div className="notice">Chọn video để bắt đầu phiên LIVE.</div>}
+          </div> : <div className="notice">Chọn hoặc kéo thả tệp video ở trên để xem trước và bắt đầu phân tích.</div>}
           <div className="control-row">
             <Button icon={Play} onClick={() => start('video', videoRef.current, modelId)} disabled={!file || !modelId || running}>
               {isConnecting ? 'Đang kết nối...' : 'Bắt đầu phân tích'}
             </Button>
-            <Button icon={Square} variant="secondary" onClick={stop} disabled={!running || isConnecting}>Dừng phiên</Button>
+            {status === 'paused' ? (
+              <Button icon={Play} variant="secondary" onClick={resume}>Tiếp tục</Button>
+            ) : (
+              <Button icon={Pause} variant="secondary" onClick={pause} disabled={status !== 'running'}>Tạm dừng</Button>
+            )}
+            <Button icon={Square} variant="danger" onClick={stop} disabled={!running || isConnecting}>Dừng phiên</Button>
             <Button icon={Download} variant="secondary" onClick={() => exportPredictions(history, 'json')} disabled={!history.length}>Xuất JSON</Button>
             <Button icon={Download} variant="secondary" onClick={() => exportPredictions(history, 'csv')} disabled={!history.length}>Xuất CSV</Button>
           </div>
-          <small className="mock-label">Số khung hình phân tích và loại kết quả phụ thuộc model đã chọn.</small>
+          <small className="mock-label">Số khung hình phân tích và loại kết quả phụ thuộc vào mô hình đã chọn.</small>
         </Card>
         <div className="video-results-stack">
           <Timeline
@@ -149,8 +172,13 @@ export function VideoAnalysisPage() {
           </Card> : null}
         </div>
       </div>
-      {session ? <LiveMetricsPanel metrics={metrics} /> : null}
-      <PredictionTable events={history} title="Caption từ model AI" />
+      {session ? (
+        <details className="metrics-disclosure">
+          <summary>Thông số kỹ thuật luồng ({metrics.acknowledgedFrames} khung hình đã xử lý)</summary>
+          <LiveMetricsPanel metrics={metrics} />
+        </details>
+      ) : null}
+      <PredictionTable events={history} title="Nhật ký mô tả từ mô hình AI" />
     </PageShell>
   );
 }

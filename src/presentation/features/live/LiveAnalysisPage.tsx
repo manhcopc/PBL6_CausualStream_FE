@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Box, Camera, Gauge, Monitor, Pause, Play, Sparkles, Square, Users, Zap } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Box, Camera, Monitor, Pause, Play, Sparkles, Square, Users, Zap } from 'lucide-react';
 import {
   Button,
   CameraMock,
@@ -20,12 +21,13 @@ import { ModelPicker } from './ModelPicker';
 import { youtubeVideoId } from './youtube';
 
 export function LiveAnalysisPage() {
-  const { session, status, history, error, isConnecting, metrics, observation, unknownSubjects, start, pause, resume, stop } = useLiveSession();
-  const [mode, setMode] = useState<'camera' | 'video' | 'tab' | 'youtube'>('camera');
+  const {
+    session, status, history, error, isConnecting, metrics, observation,
+    unknownSubjects, reconnectAttempt, maxReconnectAttempts, start, pause, resume, stop,
+  } = useLiveSession();
+  const [mode, setMode] = useState<'camera' | 'tab' | 'youtube'>('camera');
   const [modelId, setModelId] = useState('');
   const [stream, setStream] = useState<MediaStream | null>(null);
-  const [videoUrl, setVideoUrl] = useState<string | null>(null);
-  const [videoName, setVideoName] = useState('');
   const [youtubeUrl, setYoutubeUrl] = useState('');
   const [youtubeId, setYoutubeId] = useState<string | null>(null);
   const [cameraError, setCameraError] = useState('');
@@ -40,7 +42,15 @@ export function LiveAnalysisPage() {
   const locked = isConnecting || status === 'running' || status === 'paused';
 
   useEffect(() => () => stream?.getTracks().forEach((track) => track.stop()), [stream]);
-  useEffect(() => () => { if (videoUrl) URL.revokeObjectURL(videoUrl); }, [videoUrl]);
+  useEffect(() => {
+    if (!locked) return;
+    const warnOnUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warnOnUnload);
+    return () => window.removeEventListener('beforeunload', warnOnUnload);
+  }, [locked]);
   useEffect(() => {
     if ((mode !== 'youtube' && mode !== 'tab') || !stream || !videoRef.current) return;
     videoRef.current.srcObject = stream;
@@ -52,7 +62,7 @@ export function LiveAnalysisPage() {
     if (!track) return;
     const onEnded = () => {
       setStream(null);
-      setCameraError('Chia sẻ tab đã dừng. Phiên LIVE được kết thúc.');
+      setCameraError('Chia sẻ tab đã dừng. Phiên phân tích trực tiếp đã được kết thúc.');
       void stop();
     };
     track.addEventListener('ended', onEnded);
@@ -68,15 +78,8 @@ export function LiveAnalysisPage() {
       const media = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
       setStream(media);
     } catch {
-      setCameraError('Không thể truy cập webcam. Hãy cấp quyền camera hoặc chọn Video, Chia sẻ tab hay YouTube.');
+      setCameraError('Không thể truy cập webcam. Hãy cấp quyền camera hoặc chuyển sang Chia sẻ tab hay YouTube.');
     }
-  };
-
-  const enableVideo = () => {
-    stream?.getTracks().forEach((track) => track.stop());
-    setStream(null);
-    setMode('video');
-    setCameraError('');
   };
 
   const enableYoutube = () => {
@@ -106,7 +109,6 @@ export function LiveAnalysisPage() {
       return;
     }
     try {
-      // The preview has its own frame rate; AI sampling follows the selected model.
       const options: DisplayMediaStreamOptions & { selfBrowserSurface: 'exclude' } = {
         video: {
           displaySurface: 'browser',
@@ -131,60 +133,49 @@ export function LiveAnalysisPage() {
     }
   };
 
-  const selectVideo = (file: File | undefined) => {
-    if (!file) return;
-    if (!file.type.startsWith('video/')) {
-      setCameraError('Vui lòng chọn một tệp video.');
-      return;
-    }
-    setVideoUrl(URL.createObjectURL(file));
-    setVideoName(file.name);
-    setCameraError('');
-  };
-
   return (
     <PageShell>
       <PageHeader
         eyebrow="Phân tích trực tiếp"
         title="Phân tích trực tiếp"
-        description="Điều khiển phiên phân tích và nhận caption events từ CausalStream Backend theo thời gian thực."
+        description="Kết nối camera, tab trình duyệt hoặc livestream YouTube để nhận mô tả hành động theo thời gian thực."
         action={
           <Pill tone={session ? 'green' : 'blue'}>
-            <Sparkles size={16} /> {session ? `Backend session ${session.id.slice(0, 8)}` : 'Sẵn sàng kết nối Backend'}
+            <Sparkles size={16} aria-hidden="true" /> {session ? `Đang kết nối · ${session.id.slice(0, 8)}` : 'Sẵn sàng phân tích'}
           </Pill>
         }
       />
-      {error ? <div className="notice warning"><strong>Không thể tiếp tục phiên:</strong> {error}</div> : null}
-      {cameraError ? <div className="notice warning">{cameraError}</div> : null}
-      {status === 'stopped' && !error && !cameraError && mode === 'video' ? <div className="notice">Phiên video đã kết thúc; kết quả đã được lưu trong Lịch sử.</div> : null}
+      {reconnectAttempt > 0 ? (
+        <div className="notice warning" role="status">
+          <strong>Mất kết nối luồng tạm thời:</strong> Đang tự kết nối lại (lần {reconnectAttempt}/{maxReconnectAttempts})...
+        </div>
+      ) : null}
+      {error ? <div className="notice warning" role="alert"><strong>Không thể tiếp tục phiên:</strong> {error}</div> : null}
+      {cameraError ? <div className="notice warning" role="alert">{cameraError}</div> : null}
+      <p className="video-live-hint">
+        Muốn phân tích tệp video có sẵn (MP4, WebM, MOV) và xuất JSON/CSV?{' '}
+        <Link to="/video-analysis" className="text-link">Mở Phân tích video</Link>.
+      </p>
       <div className="live-grid">
         <Card className="camera-card">
           <ModelPicker value={modelId} onChange={setModelId} disabled={locked} />
-          <div className="segmented live-source-tabs">
-            <button className={mode === 'camera' ? 'active' : ''} onClick={enableCamera} disabled={locked}>Camera Live</button>
-            <button className={mode === 'video' ? 'active' : ''} onClick={enableVideo} disabled={locked}>Video Live</button>
-            <button className={mode === 'tab' ? 'active' : ''} onClick={enableTab} disabled={locked}>Chia sẻ tab</button>
-            <button className={mode === 'youtube' ? 'active' : ''} onClick={enableYoutube} disabled={locked}>YouTube Live</button>
+          <div className="segmented live-source-tabs" role="tablist" aria-label="Nguồn hình ảnh trực tiếp">
+            <button type="button" role="tab" aria-selected={mode === 'camera'} className={mode === 'camera' ? 'active' : ''} onClick={enableCamera} disabled={locked}>Camera</button>
+            <button type="button" role="tab" aria-selected={mode === 'tab'} className={mode === 'tab' ? 'active' : ''} onClick={enableTab} disabled={locked}>Chia sẻ tab</button>
+            <button type="button" role="tab" aria-selected={mode === 'youtube'} className={mode === 'youtube' ? 'active' : ''} onClick={enableYoutube} disabled={locked}>YouTube</button>
           </div>
-          {mode === 'video' ? <>
-            <input type="file" accept="video/*" aria-label="Chọn video để thử luồng LIVE" onChange={(event) => selectVideo(event.target.files?.[0])} disabled={status === 'running' || status === 'paused'} />
-            {videoName ? <small>{videoName}</small> : null}
-            <div className="camera-mock">
-              <video ref={videoRef} src={videoUrl ?? undefined} muted playsInline />
-              <PersonOverlay videoRef={videoRef} observation={observation} fileVideo />
-            </div>
-          </> : mode === 'tab' ? <div className="youtube-source">
+          {mode === 'tab' ? <div className="youtube-source">
             <div className="youtube-capture-row">
               <Button icon={Monitor} variant="secondary" onClick={shareBrowserTab} disabled={locked}>
                 {stream ? 'Chọn tab khác' : 'Chọn tab để chia sẻ'}
               </Button>
-              <small>Chọn tab đang phát video. Nhịp lấy ảnh theo model đã chọn.</small>
+              <small>Chọn tab đang phát video. Nhịp lấy khung hình theo mô hình đã chọn.</small>
             </div>
             {stream ? <div className="youtube-capture-preview tab-capture-preview">
               <strong>Xem trước tab đang chia sẻ</strong>
               <div className="live-video-stage"><video ref={videoRef} autoPlay playsInline muted />
                 <PersonOverlay videoRef={videoRef} observation={observation} /></div>
-            </div> : <div className="notice">Chia sẻ tab trước khi bắt đầu phiên phân tích trực tiếp.</div>}
+            </div> : <div className="notice">Chọn một tab trình duyệt để chia sẻ trước khi bắt đầu phiên phân tích.</div>}
           </div> : mode === 'youtube' ? <div className="youtube-source">
             <div className="youtube-url-row">
               <input
@@ -221,34 +212,34 @@ export function LiveAnalysisPage() {
             </> : <div className="notice">Nhập liên kết video hoặc livestream YouTube để bắt đầu.</div>}
           </div> : stream ? <CameraMock stream={stream} videoRef={videoRef}
             overlay={<PersonOverlay videoRef={videoRef} observation={observation} />} />
-            : <div className="camera-mock camera-empty"><Camera size={36} /><p>Chọn Camera Live để cấp quyền camera và xem hình ảnh tại đây.</p></div>}
+            : <div className="camera-mock camera-empty">
+              <Camera size={36} aria-hidden="true" />
+              <p>Cấp quyền webcam để xem hình ảnh trực tiếp và bắt đầu phân tích.</p>
+              <Button icon={Camera} variant="secondary" onClick={enableCamera} disabled={locked}>Bật Camera</Button>
+            </div>}
           <div className="control-row">
-            <Button icon={Play} onClick={() => start(mode, videoRef.current, modelId)} disabled={locked || !modelId || (mode === 'camera' && !stream) || (mode === 'video' && !videoUrl) || (mode === 'tab' && !stream) || (mode === 'youtube' && (!youtubeId || !stream))}>
-              {isConnecting ? 'Đang kết nối...' : 'Start'}
+            <Button icon={Play} onClick={() => start(mode, videoRef.current, modelId)} disabled={locked || !modelId || (mode === 'camera' && !stream) || (mode === 'tab' && !stream) || (mode === 'youtube' && (!youtubeId || !stream))}>
+              {isConnecting ? 'Đang kết nối...' : 'Bắt đầu'}
             </Button>
-            <Button icon={Pause} variant="secondary" onClick={pause} disabled={status !== 'running'}>Pause</Button>
-            <Button icon={Play} variant="secondary" onClick={resume} disabled={status !== 'paused'}>Resume</Button>
-            <Button icon={Square} variant="ghost" onClick={stop} disabled={!session || status === 'stopped'}>Stop</Button>
+            {status === 'paused' ? (
+              <Button icon={Play} variant="secondary" onClick={resume}>Tiếp tục</Button>
+            ) : (
+              <Button icon={Pause} variant="secondary" onClick={pause} disabled={status !== 'running'}>Tạm dừng</Button>
+            )}
+            <Button icon={Square} variant="danger" onClick={stop} disabled={!session || status === 'stopped'}>Dừng phiên</Button>
           </div>
           <small className="mock-label">
             {mode === 'camera'
-              ? 'Khung hình camera được gửi qua Backend đến AI Service. Kết quả hiển thị sau khi AI xử lý đủ dữ liệu.'
-              : mode === 'video'
-                ? 'Video phát trong trình duyệt; phiên kết thúc khi video hết. Caption được lưu trong lịch sử phiên.'
-                : mode === 'tab'
-                  ? 'Khung hình từ tab được chia sẻ đi qua Backend đến AI Service. Pause tạm dừng gửi frame, không điều khiển nội dung tab.'
-                : mode === 'youtube'
-                  ? 'Player nhúng chỉ để xem. Khung hình phân tích lấy từ tab bạn chọn chia sẻ; Pause tạm dừng gửi frame, không điều khiển YouTube.'
-                  : null}
+              ? 'Khung hình camera được gửi an toàn qua máy chủ đến AI Service. Kết quả hiển thị sau khi đủ dữ liệu.'
+              : mode === 'tab'
+                ? 'Khung hình từ tab được chia sẻ gửi đến AI Service. Tạm dừng chỉ dừng gửi ảnh, không dừng nội dung tab.'
+                : 'Player nhúng chỉ để xem trước. Khung hình phân tích lấy từ tab YouTube bạn chia sẻ.'}
           </small>
         </Card>
         <Timeline
           events={history}
           activeId={current?.id}
           showPending={status === 'running' && session?.modelVersion.startsWith('openai:')}
-          onSeek={mode === 'video' && !locked ? (seconds) => {
-            if (videoRef.current) videoRef.current.currentTime = seconds;
-          } : undefined}
         />
       </div>
       <div className="dashboard-row">
@@ -269,13 +260,17 @@ export function LiveAnalysisPage() {
             }) : <small>Chưa phát hiện người trong khung hình hiện tại.</small>}
           </div> : null}
         </PredictionPanel>
-        <StatCard icon={Users} label="Phiên hiện tại" value={session ? session.status : 'Chưa tạo'} meta="LIVE" tone="green" />
-        <StatCard icon={Zap} label="Sự kiện đã nhận" value={String(history.length)} meta="Từ Backend API" />
-        <StatCard icon={Gauge} label="Chế độ xử lý" value="LIVE" meta="Luồng phiên hiện tại" tone="green" />
-        <StatCard icon={Box} label="Phiên bản mô hình" value={session?.modelVersion ?? 'Chưa xác định'} meta="Do backend cung cấp" />
+        <StatCard icon={Users} label="Trạng thái phiên" value={session ? session.status : 'Chưa tạo'} meta="Luồng trực tiếp" tone="green" />
+        <StatCard icon={Zap} label="Sự kiện đã nhận" value={String(history.length)} meta="Cập nhật trực tiếp" />
+        <StatCard icon={Box} label="Mô hình đang dùng" value={session?.modelVersion ?? 'Chưa chọn'} meta="Phiên bản suy luận" />
       </div>
-      {session?.mode === 'LIVE' ? <LiveMetricsPanel metrics={metrics} /> : null}
-      <PredictionTable events={history} title="Caption events của phiên hiện tại" />
+      {session?.mode === 'LIVE' ? (
+        <details className="metrics-disclosure">
+          <summary>Thông số kỹ thuật luồng ({metrics.acknowledgedFrames} khung hình đã xử lý)</summary>
+          <LiveMetricsPanel metrics={metrics} />
+        </details>
+      ) : null}
+      <PredictionTable events={history} title="Nhật ký sự kiện của phiên hiện tại" />
     </PageShell>
   );
 }

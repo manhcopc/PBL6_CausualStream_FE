@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { Box, Camera, ChevronDown, Clock3, Home, LogOut, Menu, Settings, SlidersHorizontal, UserRound, Video } from 'lucide-react';
+import { Activity, Box, Camera, ChevronDown, Clock3, Home, LogOut, Menu, SlidersHorizontal, UserRound, Video } from 'lucide-react';
 import { useIdentity } from '@/presentation/features/auth/AuthGate';
 import { authEnabled } from '@/infrastructure/auth/supabaseAuth';
 
 const navItems = [
   { path: '/', label: 'Trang chủ', icon: Home },
-  { path: '/live', label: 'Phân tích trực tiếp', icon: Camera },
+  { path: '/live', label: 'Trực tiếp', icon: Camera },
   { path: '/video-analysis', label: 'Phân tích video', icon: Video },
   { path: '/history', label: 'Lịch sử', icon: Clock3 },
-  { path: '/models', label: 'Mô hình đang chạy', icon: Box },
-  { path: '/system', label: 'Hệ thống', icon: Settings },
+  { path: '/models', label: 'Mô hình AI', icon: Box },
+  { path: '/system', label: 'Hệ thống', icon: Activity },
 ] as const;
 
 export function AppLayout() {

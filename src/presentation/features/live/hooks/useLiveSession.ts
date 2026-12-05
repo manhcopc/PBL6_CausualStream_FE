@@ -134,6 +134,7 @@ export function useLiveSession() {
   const [observation, setObservation] = useState<StreamObservationDto | null>(null);
   const [unknownSubjects, setUnknownSubjects] = useState<string[]>([]);
   const [videoBuffering, setVideoBuffering] = useState(false);
+  const [reconnectAttempt, setReconnectAttempt] = useState(0);
   const lastRoundTripRef = useRef<number | null>(null);
   const activeSessionIdRef = useRef<string | null>(null);
   const unregisterActiveCleanupRef = useRef<(() => void) | null>(null);
@@ -199,6 +200,7 @@ export function useLiveSession() {
       for (let attempt = 0; attempt <= MAX_RECONNECT_ATTEMPTS; attempt += 1) {
         if (cancelled) throw lastError;
         if (attempt > 0) {
+          if (!cancelled) setReconnectAttempt(attempt);
           streamClientRef.current?.close();
           await new Promise((resolve) => window.setTimeout(resolve, Math.min(500 * (2 ** (attempt - 1)), 4_000)));
           if (cancelled) throw lastError;
@@ -255,6 +257,7 @@ export function useLiveSession() {
           if (!client) throw new StreamingError('STREAM_CLOSED', 'Luồng đã đóng.');
           const attemptStartedAt = performance.now();
           const response = await client.sendFrame(item.frame);
+          if (!cancelled) setReconnectAttempt(0);
           return { response, roundTripMs: Math.round(performance.now() - attemptStartedAt) };
         } catch (sendError) {
           lastError = sendError;
@@ -521,6 +524,7 @@ export function useLiveSession() {
     streamClientRef.current = null;
     if (fileVideoRef.current) videoRef.current?.pause();
     setVideoBuffering(false);
+    setReconnectAttempt(0);
     setStatus('stopped');
     setObservation(null);
     if (!session) return;
@@ -542,5 +546,9 @@ export function useLiveSession() {
     }
   }, [session]);
 
-  return { session, status, history, error, isConnecting, metrics, observation, unknownSubjects, videoBuffering, start, pause, resume, stop };
+  return {
+    session, status, history, error, isConnecting, metrics, observation,
+    unknownSubjects, videoBuffering, reconnectAttempt, maxReconnectAttempts: MAX_RECONNECT_ATTEMPTS,
+    start, pause, resume, stop,
+  };
 }
