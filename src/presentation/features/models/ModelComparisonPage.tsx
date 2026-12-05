@@ -15,6 +15,8 @@ const formatDate = (value: string | null | undefined): string => value
 const outputLabel: Record<string, string> = {
   caption: 'Caption', micro_step: 'Bước phân tích',
   scene_popup: 'Cảnh mới', chapter_summary: 'Tóm tắt chương',
+  bbox: 'Khung người', person_caption: 'Mô tả người',
+  scene_caption: 'Mô tả cảnh', action_event: 'Sự kiện hành động',
 };
 const modelStatus = (model: ModelCatalogItem): string => !model.available
   ? 'Thiếu trọng số' : model.loaded ? 'Đã nạp vào bộ nhớ' : 'Có thể chọn, chưa nạp';
@@ -62,7 +64,6 @@ export function ModelComparisonPage() {
   }, [revision]);
 
   const selected = models.find((item) => item.model_id === selectedModelId);
-  const pbl6Output = selected?.output_types.includes('micro_step') ?? false;
   const refreshAll = () => { refresh(); setRevision((value) => value + 1); };
 
   return (
@@ -124,6 +125,11 @@ export function ModelComparisonPage() {
           {selected.latency_benchmark.mps_experimental ? <p>MPS của model này dùng phép toán dự phòng trên CPU trong thử nghiệm; runtime hiện tại chạy CPU.</p> : null}
           <small>Nguồn: {selected.latency_benchmark.source}. Đầu vào các nhóm model khác nhau nên không dùng số này để kết luận model nào tốt hơn về chất lượng.</small>
         </Card> : null}
+        {selected.model_id === 'causal_edge_live' ? <Card className="model-benchmark-card">
+          <CardTitle icon={Clock3} title="Đo thử trên MacBook M4 Pro" />
+          <p>Với 6 giây đầu của video1.mp4 ở 640×360, pipeline lai MPS/CPU mất 10,57 giây khi phân tích sâu tối đa 4 người. Tất cả người được phát hiện vẫn có khung nhận diện.</p>
+          <small>Đây là một lần đo có tính lượt suy luận đầu tiên, chưa tính thời gian nạp trọng số và chưa phải điểm đánh giá độ chính xác hoặc tốc độ bảo đảm cho mọi video.</small>
+        </Card> : null}
         {selected.training_evaluation?.length ? <Card className="model-training-card">
           <CardTitle icon={BarChart3} title="Kết quả đánh giá khi huấn luyện" />
           {selected.training_evaluation.map((snapshot) => <section key={snapshot.dataset}>
@@ -139,17 +145,9 @@ export function ModelComparisonPage() {
         </div> : null}
         <div className="summary-grid model-activity-grid">
           <StatCard icon={Activity} label="Phiên LIVE đã lưu" value={activityLoading ? '...' : String(activity?.sessionCount ?? 0)} meta={`Thống kê từ ${activity?.sampledSessions ?? 0} phiên gần nhất`} />
-          <StatCard icon={FileText} label={pbl6Output ? 'Bước phân tích' : 'Caption đã lưu'} value={activityLoading ? '...' : String(pbl6Output ? activity?.microStepCount ?? 0 : activity?.captionCount ?? 0)} meta="Trong các phiên khảo sát" tone="green" />
-          {pbl6Output ? <>
-            <StatCard icon={FileText} label="Cảnh mới" value={activityLoading ? '...' : String(activity?.scenePopupCount ?? 0)} meta="Sự kiện scene_popup" tone="blue" />
-            <StatCard icon={FileText} label="Tóm tắt chương" value={activityLoading ? '...' : String(activity?.chapterSummaryCount ?? 0)} meta="Sự kiện chapter_summary" tone="purple" />
-          </> : null}
+          <StatCard icon={FileText} label="Caption đã lưu" value={activityLoading ? '...' : String(activity?.captionCount ?? 0)} meta="Trong các phiên khảo sát" tone="green" />
           <StatCard icon={Clock3} label="Model P50" value={activityLoading ? '...' : formatMs(activity?.p50InferenceMs)} meta={`${activity?.inferenceSamples ?? 0} mẫu có thời gian`} tone="blue" />
           <StatCard icon={BarChart3} label="Model P95" value={activityLoading ? '...' : formatMs(activity?.p95InferenceMs)} meta="Thời gian suy luận model" tone="purple" />
-          {pbl6Output ? <>
-            <StatCard icon={Clock3} label="Bước xử lý P50" value={activityLoading ? '...' : formatMs(activity?.p50StepMs)} meta={`${activity?.stepSamples ?? 0} mẫu có thời gian`} tone="blue" />
-            <StatCard icon={BarChart3} label="Bước xử lý P95" value={activityLoading ? '...' : formatMs(activity?.p95StepMs)} meta="Từ AI Service, chưa gồm mạng" tone="purple" />
-          </> : null}
         </div>
         <Card className="model-sample-card">
           <CardTitle icon={FileText} title="Phạm vi số liệu" />

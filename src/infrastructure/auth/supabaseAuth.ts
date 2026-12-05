@@ -1,10 +1,11 @@
 import { createClient } from '@supabase/supabase-js';
 
-export const authEnabled = import.meta.env.VITE_AUTH_MODE !== 'disabled';
+export const authMode = import.meta.env.VITE_AUTH_MODE ?? 'supabase';
+export const authEnabled = authMode !== 'disabled';
 const url = import.meta.env.VITE_SUPABASE_URL;
 const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 
-export const supabaseAuth = authEnabled && url && publishableKey
+export const supabaseAuth = authMode === 'supabase' && url && publishableKey
   ? createClient(url, publishableKey, { auth: { autoRefreshToken: true, persistSession: true } })
   : null;
 

@@ -1,14 +1,19 @@
-import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { authEnabled, supabaseAuth } from '@/infrastructure/auth/supabaseAuth';
+import { authEnabled, authMode, supabaseAuth } from '@/infrastructure/auth/supabaseAuth';
 import { cleanupActiveSession } from '@/infrastructure/auth/activeSession';
+import { IdentityContext } from './AuthIdentity';
+import { LocalAuthGate } from './LocalAuthGate';
 import { signinErrorMessage, signupErrorMessage } from './authErrors';
 
-type Identity = { email: string; signOut: () => Promise<void> };
-const IdentityContext = createContext<Identity>({ email: 'Chế độ cục bộ', signOut: async () => {} });
-export const useIdentity = () => useContext(IdentityContext);
+export { useIdentity } from './AuthIdentity';
 
 export function AuthGate({ children }: { children: ReactNode }) {
+  if (authMode === 'local') return <LocalAuthGate>{children}</LocalAuthGate>;
+  return <SupabaseAuthGate>{children}</SupabaseAuthGate>;
+}
+
+function SupabaseAuthGate({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(authEnabled);
   const [authView, setAuthView] = useState<'sign-in' | 'sign-up'>('sign-in');

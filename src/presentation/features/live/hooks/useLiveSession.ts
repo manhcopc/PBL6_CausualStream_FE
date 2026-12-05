@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getAccessToken } from '@/infrastructure/auth/supabaseAuth';
+import { authMode, getAccessToken } from '@/infrastructure/auth/supabaseAuth';
+import { getLocalCsrfToken } from '@/infrastructure/auth/localAuth';
 import { registerActiveSessionCleanup } from '@/infrastructure/auth/activeSession';
 import type { StreamAnalysisEventDto, StreamCaptionDto, StreamObservationDto, StreamResponseDto } from '@/adapters/api/contracts';
 import { formatEventTimestamp } from '@/adapters/mappers/causalStreamMapper';
@@ -16,7 +17,6 @@ const DEFAULT_FRAME_INTERVAL_MS = 500;
 const SAMPLE_POLL_MS = 100;
 const OPENAI_BACKLOG_LIMIT = 24;
 const SCRATCH110K_BACKLOG_LIMIT = 32;
-const PBL6_BACKLOG_LIMIT = 32;
 const FILE_VIDEO_PAUSE_DEPTH = 8;
 const FILE_VIDEO_RESUME_DEPTH = 3;
 const MAX_RECONNECT_ATTEMPTS = 6;
@@ -107,7 +107,7 @@ const streamAnalysisToEvent = (message: StreamAnalysisEventDto): PredictionEvent
   seconds: message.end_ms / 1_000,
   startMs: message.start_ms,
   endMs: message.end_ms,
-  action: ({ micro_step: 'Bước phân tích', scene_popup: 'Cảnh mới', chapter_summary: 'Tóm tắt chương' })[message.event_type],
+  action: ({ micro_step: 'Bước phân tích', scene_popup: 'Cảnh mới', chapter_summary: 'Tóm tắt chương', person_caption: 'Mô tả người', scene_caption: 'Mô tả cảnh', action_event: 'Sự kiện hành động' })[message.event_type],
   actionEn: message.event_type,
   confidence: typeof message.payload.confidence === 'number' ? message.payload.confidence : null,
   inferenceMs: typeof message.payload.model_latency_ms === 'number' ? message.payload.model_latency_ms : null,
@@ -119,6 +119,8 @@ const streamAnalysisToEvent = (message: StreamAnalysisEventDto): PredictionEvent
   source: 'AI Service',
   description: `${message.event_type} từ ${message.model_id}`,
   eventType: message.event_type,
+  subjectTrackId: typeof message.payload.track_id === 'string' ? message.payload.track_id : null,
+  subjectGeneration: typeof message.payload.track_id === 'string' ? 0 : null,
   analysisPayload: message.payload,
 });
 
@@ -150,7 +152,11 @@ export function useLiveSession() {
       const sessionId = activeSessionIdRef.current;
       void getAccessToken().then((token) => fetch(`${appConfig.apiBaseUrl}/api/v1/sessions/${encodeURIComponent(sessionId)}`, {
         method: 'DELETE', keepalive: true,
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        credentials: authMode === 'local' ? 'include' : undefined,
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(authMode === 'local' && getLocalCsrfToken() ? { 'X-CSRF-Token': getLocalCsrfToken()! } : {}),
+        },
       })).catch(() => undefined);
       activeSessionIdRef.current = null;
     }
@@ -171,8 +177,6 @@ export function useLiveSession() {
       ? OPENAI_BACKLOG_LIMIT
       : session.modelVersion.startsWith('scratch110k:')
         ? SCRATCH110K_BACKLOG_LIMIT
-        : session.modelId?.startsWith('pbl6:')
-          ? PBL6_BACKLOG_LIMIT
         : undefined;
 
     const finish = () => {
@@ -279,7 +283,8 @@ export function useLiveSession() {
         const caption = response?.type === 'observation' ? response.caption : response?.type === 'caption' ? response : null;
         const captions = response?.type === 'segment_batch' ? response.segments : caption ? [caption] : [];
         const lastCaption = captions[captions.length - 1];
-        const inferenceMs = captions.find((entry) => entry.inference_ms !== null)?.inference_ms ?? null;
+        const inferenceMs = response?.type === 'no_event' ? response.inference_ms ?? null
+          : captions.find((entry) => entry.inference_ms !== null)?.inference_ms ?? null;
         if (!cancelled && response?.type === 'observation') setObservation(response);
         if (roundTripMs !== null) lastRoundTripRef.current = roundTripMs;
         const currentMediaMs = fileVideoRef.current
@@ -507,7 +512,7 @@ export function useLiveSession() {
   }, [session]);
 
   const stop = useCallback(async () => {
-    if ((session?.modelVersion.startsWith('openai:') || session?.modelId?.startsWith('pbl6:')) && flushLiveRef.current) {
+    if (session?.modelVersion.startsWith('openai:') && flushLiveRef.current) {
       if (fileVideoRef.current) videoRef.current?.pause();
       flushLiveRef.current();
       return;
@@ -524,6 +529,14 @@ export function useLiveSession() {
       activeSessionIdRef.current = null;
       setSession((value) => value ? { ...value, status: 'COMPLETED' } : value);
       if (result.finalizationPending) setError('Phiên đã dừng. Backend sẽ thử lấy tóm tắt cuối khi AI kết nối lại.');
+      else {
+        const saved = await causalStreamRepository.listSessionEvents(session.id);
+        setHistory((current) => {
+          const byId = new Map(current.map((event) => [event.id, event]));
+          for (const event of saved) byId.set(event.id, event);
+          return [...byId.values()].sort((a, b) => a.seconds - b.seconds);
+        });
+      }
     } catch (requestError) {
       setError(errorMessage(requestError));
     }

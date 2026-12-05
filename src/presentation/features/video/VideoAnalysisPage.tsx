@@ -9,6 +9,7 @@ import { AnalysisEventDetails } from '@/presentation/components/AnalysisEventDet
 import { useLiveSession } from '@/presentation/features/live/hooks/useLiveSession';
 import { LiveMetricsPanel } from '@/presentation/features/live/LiveMetricsPanel';
 import { ModelPicker } from '@/presentation/features/live/ModelPicker';
+import { PersonOverlay } from '@/presentation/features/live/PersonOverlay';
 import { exportPredictions } from '@/use-cases/predictions/exportPredictions';
 
 const MAX_VIDEO_SIZE = 500 * 1024 * 1024;
@@ -27,7 +28,7 @@ export function VideoAnalysisPage() {
   const [duration, setDuration] = useState('');
   const [fileError, setFileError] = useState('');
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const { session, status, history, error, isConnecting, metrics, videoBuffering, start, stop } = useLiveSession();
+  const { session, status, history, error, isConnecting, metrics, observation, videoBuffering, start, stop } = useLiveSession();
   const running = status === 'running' || status === 'paused' || isConnecting;
   const current = history[history.length - 1];
 
@@ -102,7 +103,7 @@ export function VideoAnalysisPage() {
       <div className="video-main-grid">
         <Card className="video-preview-card">
           <ModelPicker value={modelId} onChange={setModelId} disabled={running} />
-          {url ? (
+          {url ? <div className="video-preview-stage">
             <video
               ref={videoRef}
               src={url}
@@ -111,7 +112,8 @@ export function VideoAnalysisPage() {
               muted
               onLoadedMetadata={(event) => setDuration(formatDuration(event.currentTarget.duration))}
             />
-          ) : <div className="notice">Chọn video để bắt đầu phiên LIVE.</div>}
+            {session?.mode === 'LIVE' ? <PersonOverlay videoRef={videoRef} observation={observation} fileVideo /> : null}
+          </div> : <div className="notice">Chọn video để bắt đầu phiên LIVE.</div>}
           <div className="control-row">
             <Button icon={Play} onClick={() => start('video', videoRef.current, modelId)} disabled={!file || !modelId || running}>
               {isConnecting ? 'Đang kết nối...' : 'Bắt đầu phân tích'}
@@ -133,6 +135,18 @@ export function VideoAnalysisPage() {
           />
           <PredictionPanel event={current} status={status} />
           {current?.eventType ? <AnalysisEventDetails event={current} /> : null}
+          {session?.mode === 'LIVE' && observation?.persons.length ? <Card>
+            <strong>Người đang quan sát ({observation.number_of_persons_detected})</strong>
+            <div className="person-caption-list">
+              {observation.persons.map((person) => <div className="person-caption-row" key={`${person.track_id}:${person.generation}`}>
+                <span>{person.track_id}</span>
+                <p>{person.caption || 'Đang chờ mô tả cho người này.'}
+                  {person.action && person.action !== 'unknown' ? ` · ${person.action}` : ''}
+                  {person.role && person.role !== 'unknown' ? ` · ${person.role}` : ''}
+                  {person.carry?.length ? ` · ${person.carry.join(', ')}` : ''}</p>
+              </div>)}
+            </div>
+          </Card> : null}
         </div>
       </div>
       {session ? <LiveMetricsPanel metrics={metrics} /> : null}

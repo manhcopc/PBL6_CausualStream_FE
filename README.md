@@ -18,6 +18,8 @@ Set `VITE_API_BASE_URL` in `.env.local` to the Backend origin, for example `http
 
 Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` from the same Supabase project as Backend to sign in. For isolated local development only, set `VITE_AUTH_MODE=disabled` and Backend `AUTH_MODE=disabled`. Never put a Supabase service role key in a `VITE_` variable.
 
+For the Mac Backend migration, keep the frontend on `https://happybeans.cloud` and set `VITE_API_BASE_URL=https://api.happybeans.cloud`, `VITE_AUTH_MODE=local` on Vercel. Redeploy after changing these build-time variables. Local authentication uses a secure, HttpOnly Backend cookie; the browser sends it to the API over HTTPS/WSS. The Backend must allow the exact frontend origin with credentials. Self-registration and password reset appear only after SMTP is configured on the Backend.
+
 ## Verify
 
 ```bash

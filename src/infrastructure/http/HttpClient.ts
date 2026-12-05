@@ -1,4 +1,6 @@
 import { getAccessToken } from '@/infrastructure/auth/supabaseAuth';
+import { authMode } from '@/infrastructure/auth/supabaseAuth';
+import { getLocalCsrfToken } from '@/infrastructure/auth/localAuth';
 
 export class ApiError extends Error {
   public constructor(
@@ -31,13 +33,19 @@ export class HttpClient {
 
     try {
       const token = await getAccessToken();
+      const local = authMode === 'local';
+      const unsafe = !['GET', 'HEAD', 'OPTIONS'].includes((init.method ?? 'GET').toUpperCase());
+      const csrf = local && unsafe ? getLocalCsrfToken() : null;
       const response = await fetch(`${this.baseUrl}${path}`, {
         ...init,
         signal,
-        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...init.headers },
+        credentials: local ? 'include' : init.credentials,
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(csrf ? { 'X-CSRF-Token': csrf } : {}), ...init.headers },
       });
       const payload = await this.parseBody(response);
       if (!response.ok) {
+        if (local && response.status === 401) window.dispatchEvent(new Event('causalstream:auth-expired'));
         const envelope = payload as ErrorEnvelope;
         throw new ApiError(
           envelope.error?.code ?? 'HTTP_ERROR',

@@ -1,5 +1,5 @@
 import type { StreamAnalysisEventDto, StreamInputDto, StreamObservationDto, StreamResponseDto } from '@/adapters/api/contracts';
-import { authEnabled, getAccessToken } from '@/infrastructure/auth/supabaseAuth';
+import { authEnabled, authMode, getAccessToken } from '@/infrastructure/auth/supabaseAuth';
 
 const CONNECT_TIMEOUT_MS = 75_000;
 // Full075 may take longer on MPS while the first person window is inferred.
@@ -28,7 +28,7 @@ export class StreamingClient {
 
   public async connect(sessionId: string): Promise<void> {
     const token = await getAccessToken();
-    if (authEnabled && !token) throw new StreamingError('AUTH_REQUIRED', 'Đăng nhập lại để tiếp tục phân tích.');
+    if (authEnabled && authMode === 'supabase' && !token) throw new StreamingError('AUTH_REQUIRED', 'Đăng nhập lại để tiếp tục phân tích.');
     return new Promise((resolve, reject) => {
       const socket = new WebSocket(`${this.baseUrl}/api/v1/streams/${encodeURIComponent(sessionId)}`,
         token ? ['causalstream', token] : undefined);

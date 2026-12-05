@@ -24,9 +24,7 @@ export function HistoryPage() {
     return () => controller.abort();
   }, []);
   const isDemo = selectedSession?.mode === 'DEMO';
-  const isPbl6 = (selectedSession?.modelId ?? selectedSession?.modelVersion)?.startsWith('pbl6:')
-    || events.some((event) => event.eventType);
-  const allowedDecisions = isPbl6 ? ['ALL'] : isDemo
+  const allowedDecisions = isDemo
     ? ['ALL', 'EMIT', 'REVISE', 'WITHDRAW', ...(events.some((event) => event.captionDecision === 'WAIT') ? ['WAIT'] : [])]
     : ['ALL', 'EMIT'];
   const selectedDecision = allowedDecisions.includes(decision) ? decision : 'ALL';
@@ -36,7 +34,6 @@ export function HistoryPage() {
     return matchesQuery && matchesType && (selectedDecision === 'ALL' || event.captionDecision === selectedDecision || event.decision === selectedDecision);
   }), [selectedDecision, eventType, events, query]);
   const emitted = events.filter((event) => !event.eventType && (event.captionDecision === 'EMIT' || (!event.captionDecision && event.decision === 'SPEAK'))).length;
-  const microSteps = events.filter((event) => event.eventType === 'micro_step').length;
   const scenePopups = events.filter((event) => event.eventType === 'scene_popup').length;
   const chapterSummaries = events.filter((event) => event.eventType === 'chapter_summary').length;
   const revised = events.filter((event) => event.captionDecision === 'REVISE').length;
@@ -64,7 +61,7 @@ export function HistoryPage() {
           <Search size={18} />
           <input placeholder="Tìm nội dung sự kiện..." value={query} onChange={(event) => setQuery(event.target.value)} />
         </label>
-        <select value={selectedDecision} onChange={(event) => setDecision(event.target.value)} disabled={isPbl6}>
+        <select value={selectedDecision} onChange={(event) => setDecision(event.target.value)}>
           <option value="ALL">Quyết định: Tất cả</option>
           <option value="EMIT">EMIT</option>
           {isDemo ? <option value="REVISE">REVISE</option> : null}
@@ -77,6 +74,9 @@ export function HistoryPage() {
           <option value="micro_step">Bước phân tích</option>
           <option value="scene_popup">Cảnh mới</option>
           <option value="chapter_summary">Tóm tắt chương</option>
+          <option value="person_caption">Mô tả người</option>
+          <option value="scene_caption">Mô tả cảnh</option>
+          <option value="action_event">Sự kiện hành động</option>
         </select>
       </Card>
       <div className="history-pagination">
@@ -89,8 +89,8 @@ export function HistoryPage() {
         <div>
           <div className="summary-grid history-summary">
             <StatCard icon={BarChart3} label="Sự kiện trong phiên" value={String(events.length)} meta="Dữ liệu từ API" />
-            <StatCard icon={Mic2} label={isPbl6 ? 'Bước phân tích' : 'Caption đã tạo'} value={String(isPbl6 ? microSteps : emitted)} meta={isPbl6 ? 'micro_step' : 'Sự kiện EMIT'} tone="green" />
-            {isPbl6 ? <>
+            <StatCard icon={Mic2} label="Caption đã tạo" value={String(emitted)} meta="Sự kiện EMIT" tone="green" />
+            {events.some((event) => event.eventType) ? <>
               <StatCard icon={Zap} label="Cảnh mới" value={String(scenePopups)} meta="scene_popup" tone="blue" />
               <StatCard icon={Zap} label="Tóm tắt chương" value={String(chapterSummaries)} meta="chapter_summary" tone="purple" />
             </> : null}

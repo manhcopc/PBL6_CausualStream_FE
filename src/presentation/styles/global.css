@@ -1469,6 +1469,16 @@ tbody tr:hover,
   min-height: 340px;
 }
 
+.video-preview-stage {
+  position: relative;
+  width: 100%;
+}
+
+.video-preview-stage video {
+  height: auto;
+  object-fit: contain;
+}
+
 .video-timeline {
   margin-top: 16px;
 }

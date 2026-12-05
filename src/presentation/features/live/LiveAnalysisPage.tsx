@@ -261,7 +261,10 @@ export function LiveAnalysisPage() {
               const unknown = unknownSubjects.includes(`${person.track_id}:${person.generation}`);
               return <div className="person-caption-row" key={`${person.track_id}:${person.generation}`}>
                 <span>{person.track_id}</span>
-                <p>{unknown ? 'Chưa rõ hành động của người này.' : caption ? `${caption.message} (${caption.timestamp})` : 'Đang chờ mô tả cho người này.'}</p>
+                <p>{person.caption || (unknown ? 'Chưa rõ hành động của người này.' : caption ? `${caption.message} (${caption.timestamp})` : 'Đang chờ mô tả cho người này.')}
+                  {person.action && person.action !== 'unknown' ? ` · ${person.action}` : ''}
+                  {person.role && person.role !== 'unknown' ? ` · ${person.role}` : ''}
+                  {person.carry?.length ? ` · ${person.carry.join(', ')}` : ''}</p>
               </div>;
             }) : <small>Chưa phát hiện người trong khung hình hiện tại.</small>}
           </div> : null}

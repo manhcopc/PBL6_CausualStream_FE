@@ -122,6 +122,7 @@ export interface StreamNoEventDto {
   stream_id: string;
   frame_index: number;
   timestamp_ms: number;
+  inference_ms?: number | null;
   subject_track_id?: string | null;
   subject_generation?: number | null;
   caption_status?: 'unknown' | null;
@@ -132,6 +133,12 @@ export interface DetectedPersonDto {
   generation: number;
   bbox: [number, number, number, number];
   bbox_timestamp_ms: number;
+  action?: string | null;
+  action_conf?: number | null;
+  role?: string | null;
+  carry?: string[];
+  caption?: string | null;
+  clarity?: string | null;
 }
 
 export interface StreamObservationDto {
@@ -150,7 +157,7 @@ export interface StreamAnalysisEventDto {
   frame_index: number;
   timestamp_ms: number;
   event_id: string;
-  event_type: 'micro_step' | 'scene_popup' | 'chapter_summary';
+  event_type: 'micro_step' | 'scene_popup' | 'chapter_summary' | 'person_caption' | 'scene_caption' | 'action_event';
   model_id: string;
   start_ms: number;
   end_ms: number;

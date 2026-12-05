@@ -43,7 +43,7 @@ export class CausalStreamApiRepository implements CausalStreamRepository {
   }
 
   public async completeSession(sessionId: string, signal?: AbortSignal): Promise<{ finalizationPending: boolean }> {
-    const response = await this.http.request<{ finalization_pending?: boolean }>(`/api/v1/sessions/${sessionId}`, { method: 'DELETE', signal });
+    const response = await this.http.request<{ finalization_pending?: boolean }>(`/api/v1/sessions/${sessionId}`, { method: 'DELETE', signal }, 75_000);
     return { finalizationPending: response.finalization_pending ?? false };
   }
 
