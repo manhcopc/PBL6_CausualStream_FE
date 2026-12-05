@@ -2,7 +2,7 @@
 
 Frontend là repo Git riêng. Vercel chỉ thấy mã đã commit và push lên remote của repo này.
 
-1. Sau khi Backend trên Render có URL HTTPS, vào Vercel → **Add New** → **Project**, kết nối đúng repo Frontend.
+1. Sau khi Backend trên Mac truy cập được qua `https://api.happybeans.cloud`, vào Vercel → **Add New** → **Project**, kết nối đúng repo Frontend.
 2. Dùng framework preset **Vite**, Root Directory là gốc repo, Build Command `npm run build`, Output Directory `dist` (các giá trị Vite mặc định cũng được).
 3. Với triển khai Backend và PostgreSQL trên Mac, đặt `VITE_API_BASE_URL=https://api.happybeans.cloud` và `VITE_AUTH_MODE=local` cho Production. API URL chỉ là origin, không thêm `/api/v1` hay dấu `/` cuối. Các biến này được đưa vào bundle khi build: thay đổi xong phải redeploy. Không cần `VITE_SUPABASE_URL` hoặc `VITE_SUPABASE_PUBLISHABLE_KEY` ở chế độ local.
 4. Deploy. Mở `/live`, `/history` hoặc `/system` trực tiếp và refresh để xác nhận `vercel.json` chuyển các route SPA về `index.html`.
