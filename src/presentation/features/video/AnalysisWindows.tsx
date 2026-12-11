@@ -108,23 +108,81 @@ function parseTimeInput(raw: string): number | null {
   return null;
 }
 
-interface PreviewImage {
-  url: string;
-  alt: string;
-  timeLabel: string;
+interface EvidenceSlide {
+  actionId: string;
+  imageId: string;
+  timestampMs: number;
+  actionStartMs: number;
+  actionEndMs: number;
+  caption: string;
+  trackId: string | null;
 }
 
-function EvidenceLightbox({ image, onClose }: { image: PreviewImage; onClose: () => void }) {
+function EvidenceLightbox({
+  sessionId,
+  slides,
+  index,
+  forceHours,
+  onChangeIndex,
+  onClose,
+}: {
+  sessionId: string;
+  slides: EvidenceSlide[];
+  index: number;
+  forceHours: boolean;
+  onChangeIndex: (nextIndex: number) => void;
+  onClose: () => void;
+}) {
+  const slide = slides[index];
   const [zoom, setZoom] = useState(1);
+  const [url, setUrl] = useState<string>();
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+
+  const hasPrev = index > 0;
+  const hasNext = index < slides.length - 1;
+  const goPrev = useCallback(() => {
+    if (index > 0) onChangeIndex(index - 1);
+  }, [index, onChangeIndex]);
+  const goNext = useCallback(() => {
+    if (index < slides.length - 1) onChangeIndex(index + 1);
+  }, [index, onChangeIndex, slides.length]);
   const zoomIn = () => setZoom((value) => Math.min(3, Number((value + 0.25).toFixed(2))));
   const zoomOut = () => setZoom((value) => Math.max(0.5, Number((value - 0.25).toFixed(2))));
   const resetZoom = () => setZoom(1);
+
+  useEffect(() => {
+    if (!slide) return;
+    const controller = new AbortController();
+    let objectUrl: string | undefined;
+    setLoading(true);
+    setFailed(false);
+    setUrl(undefined);
+    evidenceImage(sessionId, slide.imageId, controller.signal)
+      .then((blob) => {
+        if (controller.signal.aborted) return;
+        objectUrl = URL.createObjectURL(blob);
+        setUrl(objectUrl);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => {
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [sessionId, slide]);
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
+      else if (event.key === 'ArrowLeft') goPrev();
+      else if (event.key === 'ArrowRight') goNext();
       else if (event.key === '+' || event.key === '=') zoomIn();
       else if (event.key === '-') zoomOut();
       else if (event.key === '0') resetZoom();
@@ -134,14 +192,18 @@ function EvidenceLightbox({ image, onClose }: { image: PreviewImage; onClose: ()
       document.body.style.overflow = previousOverflow;
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [onClose]);
+  }, [goNext, goPrev, onClose]);
+
+  if (!slide) return null;
+  const timeLabel = timestamp(slide.timestampMs, forceHours);
+  const rangeLabel = `${timestamp(slide.actionStartMs, forceHours)} – ${timestamp(slide.actionEndMs, forceHours)}`;
 
   return createPortal(
     <div
       className="lightbox-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label={image.alt}
+      aria-label={`Ảnh minh chứng ${timeLabel}`}
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -150,9 +212,39 @@ function EvidenceLightbox({ image, onClose }: { image: PreviewImage; onClose: ()
         <div className="lightbox-header">
           <div className="lightbox-title">
             <Clock3 size={16} aria-hidden="true" />
-            <strong>{image.alt}</strong>
+            <strong>{timeLabel}</strong>
+            {slide.trackId ? <span className="lightbox-meta-pill">Người {slide.trackId}</span> : null}
+            {slides.length > 1 ? (
+              <span className="lightbox-counter" aria-live="polite">{index + 1} / {slides.length}</span>
+            ) : null}
           </div>
           <div className="lightbox-controls">
+            {slides.length > 1 ? (
+              <div className="lightbox-nav-group">
+                <button
+                  type="button"
+                  className="lightbox-btn"
+                  onClick={goPrev}
+                  disabled={!hasPrev}
+                  aria-label="Minh chứng trước"
+                  title="Ảnh trước (←)"
+                >
+                  <ChevronLeft size={18} aria-hidden="true" />
+                  <span>Trước</span>
+                </button>
+                <button
+                  type="button"
+                  className="lightbox-btn"
+                  onClick={goNext}
+                  disabled={!hasNext}
+                  aria-label="Minh chứng tiếp theo"
+                  title="Ảnh sau (→)"
+                >
+                  <span>Sau</span>
+                  <ChevronRight size={18} aria-hidden="true" />
+                </button>
+              </div>
+            ) : null}
             <button
               type="button"
               className="lightbox-btn"
@@ -198,12 +290,24 @@ function EvidenceLightbox({ image, onClose }: { image: PreviewImage; onClose: ()
           </div>
         </div>
         <div className="lightbox-stage">
-          <img
-            src={image.url}
-            alt={image.alt}
-            className="lightbox-image"
-            style={{ width: `${zoom * 100}%` }}
-          />
+          {url ? (
+            <img
+              src={url}
+              alt={slide.caption}
+              className="lightbox-image"
+              style={{ width: `${zoom * 100}%` }}
+            />
+          ) : (
+            <div className="lightbox-stage-message">
+              {failed ? 'Không tải được ảnh minh chứng.' : loading ? 'Đang tải ảnh minh chứng…' : ''}
+            </div>
+          )}
+        </div>
+        <div className="lightbox-caption-bar">
+          <p className="lightbox-caption-text">{slide.caption}</p>
+          <span className="lightbox-caption-range">
+            <Clock3 size={14} aria-hidden="true" /> {rangeLabel}
+          </span>
         </div>
       </div>
     </div>,
@@ -211,52 +315,51 @@ function EvidenceLightbox({ image, onClose }: { image: PreviewImage; onClose: ()
   );
 }
 
-function Evidence({ sessionId, id, at, forceHours, onPreview }: {
+function ActionThumbnail({
+  sessionId,
+  imageId,
+  count,
+  alt,
+}: {
   sessionId: string;
-  id: string;
-  at: number;
-  forceHours: boolean;
-  onPreview: (image: PreviewImage) => void;
+  imageId: string;
+  count: number;
+  alt: string;
 }) {
   const [url, setUrl] = useState<string>();
   const [failed, setFailed] = useState(false);
-  const timeLabel = timestamp(at, forceHours);
-  const alt = `Minh chứng tại ${timeLabel}`;
 
   useEffect(() => {
     const controller = new AbortController();
     let objectUrl: string | undefined;
     setFailed(false);
-    evidenceImage(sessionId, id, controller.signal).then((blob) => {
-      if (controller.signal.aborted) return;
-      objectUrl = URL.createObjectURL(blob);
-      setUrl(objectUrl);
-    }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    evidenceImage(sessionId, imageId, controller.signal)
+      .then((blob) => {
+        if (controller.signal.aborted) return;
+        objectUrl = URL.createObjectURL(blob);
+        setUrl(objectUrl);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      });
     return () => {
       controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [sessionId, id]);
+  }, [sessionId, imageId]);
 
   return (
-    <figure className="evidence-card">
+    <div className="aw-action-thumb">
       {url ? (
-        <button
-          type="button"
-          className="evidence-thumb-btn"
-          aria-label={`Xem phóng to ${alt}`}
-          title="Bấm để xem ảnh phóng to"
-          onClick={() => onPreview({ url, alt, timeLabel })}
-        >
-          <img src={url} alt={alt} loading="lazy" />
-        </button>
+        <img src={url} alt={alt} loading="lazy" />
       ) : (
-        <div className="evidence-placeholder">
-          <small>{failed ? 'Không tải được ảnh minh chứng' : 'Đang tải ảnh…'}</small>
+        <div className="aw-thumb-placeholder">
+          <ImageIcon size={20} aria-hidden="true" />
+          <small>{failed ? 'Lỗi ảnh' : 'Đang tải…'}</small>
         </div>
       )}
-      <figcaption><Clock3 size={12} aria-hidden="true" /> {timeLabel}</figcaption>
-    </figure>
+      {count > 1 ? <span className="aw-thumb-badge">+{count - 1} ảnh</span> : null}
+    </div>
   );
 }
 
@@ -269,6 +372,7 @@ export function AnalysisWindows({ sessionId, results, onSeek, onRetry }: {
   const { items, actions, job } = results;
   const [viewMode, setViewMode] = useState<'actions' | 'windows'>('actions');
   const [onlyMatches, setOnlyMatches] = useState(true);
+  const [expandWindows, setExpandWindows] = useState(true);
   const [selectedBucket, setSelectedBucket] = useState<number | null>(null);
   const [filter, setFilter] = useState('');
   const [jumpInput, setJumpInput] = useState('');
@@ -276,8 +380,7 @@ export function AnalysisWindows({ sessionId, results, onSeek, onRetry }: {
   const [page, setPage] = useState(1);
   const [retrying, setRetrying] = useState(false);
   const [retryError, setRetryError] = useState('');
-  const [openImages, setOpenImages] = useState<Record<string, boolean>>({});
-  const [previewImage, setPreviewImage] = useState<PreviewImage | null>(null);
+  const [activeSlideIndex, setActiveSlideIndex] = useState<number | null>(null);
   const query = filter.trim().toLocaleLowerCase('vi');
 
   const maxMs = useMemo(() => {
@@ -340,8 +443,21 @@ export function AnalysisWindows({ sessionId, results, onSeek, onRetry }: {
     return [{ item, matches }];
   }), [actions, bucketSizeMs, items, onlyMatches, query, selectedBucket]);
 
+  const evidenceSlides = useMemo<EvidenceSlide[]>(() => (
+    filteredActions.flatMap((action) => action.images.map((image) => ({
+      actionId: action.id,
+      imageId: image.id,
+      timestampMs: image.timestamp_ms,
+      actionStartMs: action.start_ms,
+      actionEndMs: action.end_ms,
+      caption: action.caption,
+      trackId: action.track_id,
+    })))
+  ), [filteredActions]);
+
   useEffect(() => {
     setPage(1);
+    setActiveSlideIndex(null);
   }, [viewMode, onlyMatches, selectedBucket, query]);
 
   const totalItems = viewMode === 'actions' ? filteredActions.length : filteredWindows.length;
@@ -387,6 +503,11 @@ export function AnalysisWindows({ sessionId, results, onSeek, onRetry }: {
     }
   };
 
+  const openActionPreview = (actionId: string) => {
+    const slideIndex = evidenceSlides.findIndex((slide) => slide.actionId === actionId);
+    if (slideIndex >= 0) setActiveSlideIndex(slideIndex);
+  };
+
   const progress = job?.duration_ms
     ? Math.min(100, Math.floor(100 * job.progress_ms / job.duration_ms))
     : null;
@@ -394,40 +515,51 @@ export function AnalysisWindows({ sessionId, results, onSeek, onRetry }: {
   const hasFilters = Boolean(query) || selectedBucket !== null;
 
   const renderActionCard = (action: AnalysisResults['actions'][string], keyPrefix: string) => {
-    const imageKey = `${keyPrefix}:${action.id}`;
+    const firstImage = action.images[0];
+    const hasImages = Boolean(firstImage);
     return (
-      <article key={imageKey} className="aw-action-card">
-        <p className="aw-action-caption">{action.caption}</p>
-        <div className="aw-action-meta">
-          <span><Clock3 size={13} aria-hidden="true" /> {timestamp(action.start_ms, forceHours)} – {timestamp(action.end_ms, forceHours)}</span>
-          {action.track_id ? <Pill tone="gray">Người {action.track_id}</Pill> : null}
-          {onSeek ? (
-            <button type="button" className="inline-retry-btn" onClick={() => onSeek(action.start_ms)}>
-              <Play size={13} aria-hidden="true" /> Đến đoạn này
-            </button>
-          ) : null}
-        </div>
-        {action.images.length > 0 ? (
-          <details
-            className="aw-evidence-toggle"
-            onToggle={(event) => {
-              const open = event.currentTarget.open;
-              setOpenImages((state) => ({ ...state, [imageKey]: open }));
-            }}
-          >
-            <summary>
-              <ImageIcon size={15} aria-hidden="true" /> Ảnh minh chứng ({action.images.length})
-            </summary>
-            {openImages[imageKey] ? (
-              <EvidenceList
-                sessionId={sessionId}
-                images={action.images}
-                forceHours={forceHours}
-                onPreview={setPreviewImage}
-              />
-            ) : null}
-          </details>
+      <article
+        key={`${keyPrefix}:${action.id}`}
+        className={`aw-action-card ${hasImages ? 'is-clickable' : ''}`}
+        role={hasImages ? 'button' : undefined}
+        tabIndex={hasImages ? 0 : undefined}
+        aria-label={hasImages ? `Xem ảnh minh chứng: ${action.caption}` : undefined}
+        onClick={hasImages ? () => openActionPreview(action.id) : undefined}
+        onKeyDown={hasImages ? (event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            openActionPreview(action.id);
+          }
+        } : undefined}
+      >
+        {firstImage ? (
+          <ActionThumbnail
+            sessionId={sessionId}
+            imageId={firstImage.id}
+            count={action.images.length}
+            alt={action.caption}
+          />
         ) : null}
+        <div className="aw-action-body">
+          <p className="aw-action-caption">{action.caption}</p>
+          <div className="aw-action-meta">
+            <span><Clock3 size={13} aria-hidden="true" /> {timestamp(action.start_ms, forceHours)} – {timestamp(action.end_ms, forceHours)}</span>
+            {action.track_id ? <Pill tone="gray">Người {action.track_id}</Pill> : null}
+            {hasImages ? <span className="aw-click-hint"><ZoomIn size={13} aria-hidden="true" /> Xem ảnh</span> : null}
+            {onSeek ? (
+              <button
+                type="button"
+                className="inline-retry-btn"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onSeek(action.start_ms);
+                }}
+              >
+                <Play size={13} aria-hidden="true" /> Đến đoạn này
+              </button>
+            ) : null}
+          </div>
+        </div>
       </article>
     );
   };
@@ -490,14 +622,27 @@ export function AnalysisWindows({ sessionId, results, onSeek, onRetry }: {
               </button>
             </div>
             {viewMode === 'windows' ? (
-              <label className="aw-toggle-check">
-                <input
-                  type="checkbox"
-                  checked={onlyMatches}
-                  onChange={(event) => setOnlyMatches(event.target.checked)}
-                />
-                <span>Ẩn cụm không có hành động</span>
-              </label>
+              <div className="aw-window-controls">
+                <label className="aw-toggle-check">
+                  <input
+                    type="checkbox"
+                    checked={onlyMatches}
+                    onChange={(event) => {
+                      const next = event.target.checked;
+                      setOnlyMatches(next);
+                      setExpandWindows(next);
+                    }}
+                  />
+                  <span>Ẩn cụm không có hành động</span>
+                </label>
+                <button
+                  type="button"
+                  className="inline-retry-btn"
+                  onClick={() => setExpandWindows((value) => !value)}
+                >
+                  {expandWindows ? 'Thu gọn tất cả' : 'Mở rộng tất cả'}
+                </button>
+              </div>
             ) : null}
           </div>
 
@@ -599,7 +744,11 @@ export function AnalysisWindows({ sessionId, results, onSeek, onRetry }: {
           ) : (
             <div className="aw-window-list">
               {pagedWindows.map(({ item, matches }) => (
-                <details key={item.id} className="aw-window" open={Boolean(query) && pagedWindows.length <= 5}>
+                <details
+                  key={`${item.id}:${expandWindows ? 'open' : 'closed'}`}
+                  className="aw-window"
+                  open={matches.length > 0 && (expandWindows || (Boolean(query) && pagedWindows.length <= 5))}
+                >
                   <summary className="aw-window-summary">
                     <strong>{timestamp(item.start_ms, forceHours)} – {timestamp(item.end_ms, forceHours)}</strong>
                     <Pill tone={item.status === 'NO_MATCH' || matches.length === 0 ? 'gray' : 'blue'}>
@@ -647,29 +796,16 @@ export function AnalysisWindows({ sessionId, results, onSeek, onRetry }: {
           ) : null}
         </>
       )}
-      {previewImage ? <EvidenceLightbox image={previewImage} onClose={() => setPreviewImage(null)} /> : null}
-    </section>
-  );
-}
-
-function EvidenceList({ sessionId, images, forceHours, onPreview }: {
-  sessionId: string;
-  images: Array<{ id: string; timestamp_ms: number }>;
-  forceHours: boolean;
-  onPreview: (image: PreviewImage) => void;
-}) {
-  return (
-    <div className="evidence-grid">
-      {images.map((image) => (
-        <Evidence
-          key={image.id}
+      {activeSlideIndex !== null && evidenceSlides[activeSlideIndex] ? (
+        <EvidenceLightbox
           sessionId={sessionId}
-          id={image.id}
-          at={image.timestamp_ms}
+          slides={evidenceSlides}
+          index={activeSlideIndex}
           forceHours={forceHours}
-          onPreview={onPreview}
+          onChangeIndex={setActiveSlideIndex}
+          onClose={() => setActiveSlideIndex(null)}
         />
-      ))}
-    </div>
+      ) : null}
+    </section>
   );
 }
