@@ -315,13 +315,15 @@ function EvidenceLightbox({
   );
 }
 
-export function AnalysisWindows({ sessionId, results, onSeek, onRetry }: {
+export function AnalysisWindows({ sessionId, results, currentTimeMs, onSeek, onRetry }: {
   sessionId: string;
   results: AnalysisResults;
+  currentTimeMs?: number;
   onSeek?: (ms: number) => void;
   onRetry?: (job: VideoJob) => void;
 }) {
   const { items, actions, job } = results;
+  const provisional = job?.status === 'COMPLETED' ? [] : (results.provisional ?? []);
   const [viewMode, setViewMode] = useState<'actions' | 'windows'>('actions');
   const [onlyMatches, setOnlyMatches] = useState(true);
   const [expandWindows, setExpandWindows] = useState(true);
@@ -469,10 +471,11 @@ export function AnalysisWindows({ sessionId, results, onSeek, onRetry }: {
   const renderActionCard = (action: AnalysisResults['actions'][string], keyPrefix: string) => {
     const imageCount = action.images.length;
     const hasImages = imageCount > 0;
+    const isPlaying = currentTimeMs !== undefined && currentTimeMs >= action.start_ms && currentTimeMs <= action.end_ms;
     return (
       <article
         key={`${keyPrefix}:${action.id}`}
-        className={`aw-action-card ${hasImages ? 'is-clickable' : ''}`}
+        className={`aw-action-card ${hasImages ? 'is-clickable' : ''} ${isPlaying ? 'is-playing' : ''}`}
         role={hasImages ? 'button' : undefined}
         tabIndex={hasImages ? 0 : undefined}
         aria-label={hasImages ? `Xem ảnh minh chứng: ${action.caption}` : undefined}
@@ -488,6 +491,7 @@ export function AnalysisWindows({ sessionId, results, onSeek, onRetry }: {
           <p className="aw-action-caption">{action.caption}</p>
           <div className="aw-action-meta">
             <span><Clock3 size={13} aria-hidden="true" /> {timestamp(action.start_ms, forceHours)} – {timestamp(action.end_ms, forceHours)}</span>
+            {isPlaying ? <Pill tone="green">Đang phát</Pill> : null}
             {action.track_id ? <Pill tone="gray">Người {action.track_id}</Pill> : null}
             {hasImages ? (
               <span className="aw-click-hint">
@@ -544,6 +548,32 @@ export function AnalysisWindows({ sessionId, results, onSeek, onRetry }: {
           {job.error ? <div className="notice warning" role="alert">{job.error}</div> : null}
           {retryError ? <div className="notice warning" role="alert">{retryError}</div> : null}
         </div>
+      ) : null}
+
+      {provisional.length > 0 ? (
+        <section className="aw-provisional" aria-label="Mô tả tạm khi Edge đang xử lý">
+          <div className="aw-provisional-heading">
+            <strong>Mô tả tạm từ Edge ({provisional.length})</strong>
+            <Pill tone="amber">Chưa xác nhận hành động</Pill>
+          </div>
+          <p>{job?.status === 'FAILED'
+            ? 'Phiên đã dừng trước khi xác nhận hành động. Các mô tả này chỉ để tham khảo và không có ảnh minh chứng.'
+            : 'Mô tả người tại thời điểm AI quan sát. Caption hành động cuối cùng sẽ thay thế phần này khi xử lý xong; chưa tạo ảnh minh chứng.'}</p>
+          <div className="aw-provisional-list">
+            {provisional.map((event) => (
+              <article key={event.id} className="aw-provisional-item">
+                <span className="aw-provisional-time"><Clock3 size={13} aria-hidden="true" /> {timestamp(event.at_ms, forceHours)}</span>
+                <span>{event.caption}</span>
+                {event.track_id ? <Pill tone="gray">Người {event.track_id}</Pill> : null}
+                {onSeek ? (
+                  <button type="button" className="inline-retry-btn" onClick={() => onSeek(event.at_ms)}>
+                    <Play size={13} aria-hidden="true" /> Đến mốc này
+                  </button>
+                ) : null}
+              </article>
+            ))}
+          </div>
+        </section>
       ) : null}
 
       {(items.length > 0 || uniqueActions.length > 0) ? (
@@ -685,36 +715,38 @@ export function AnalysisWindows({ sessionId, results, onSeek, onRetry }: {
         </div>
       ) : (
         <>
-          {viewMode === 'actions' ? (
-            <div className="aw-action-list aw-action-feed">
-              {pagedActions.map((action) => renderActionCard(action, 'feed'))}
-            </div>
-          ) : (
-            <div className="aw-window-list">
-              {pagedWindows.map(({ item, matches }) => (
-                <details
-                  key={`${item.id}:${expandWindows ? 'open' : 'closed'}`}
-                  className="aw-window"
-                  open={matches.length > 0 && (expandWindows || (Boolean(query) && pagedWindows.length <= 5))}
-                >
-                  <summary className="aw-window-summary">
-                    <strong>{timestamp(item.start_ms, forceHours)} – {timestamp(item.end_ms, forceHours)}</strong>
-                    <Pill tone={item.status === 'NO_MATCH' || matches.length === 0 ? 'gray' : 'blue'}>
-                      {item.status === 'NO_MATCH' ? 'Không có hành động' : `${matches.length} hành động`}
-                    </Pill>
-                  </summary>
-                  <div className="aw-action-list">
-                    {matches.length === 0 ? (
-                      <p className="muted aw-empty-window">Không phát hiện hành động nổi bật trong khoảng thời gian này.</p>
-                    ) : matches.map((id) => {
-                      const action = actions[id];
-                      return action ? renderActionCard(action, item.id) : null;
-                    })}
-                  </div>
-                </details>
-              ))}
-            </div>
-          )}
+          <div className="aw-scroll-area">
+            {viewMode === 'actions' ? (
+              <div className="aw-action-list aw-action-feed">
+                {pagedActions.map((action) => renderActionCard(action, 'feed'))}
+              </div>
+            ) : (
+              <div className="aw-window-list">
+                {pagedWindows.map(({ item, matches }) => (
+                  <details
+                    key={`${item.id}:${expandWindows ? 'open' : 'closed'}`}
+                    className="aw-window"
+                    open={matches.length > 0 && (expandWindows || (Boolean(query) && pagedWindows.length <= 5))}
+                  >
+                    <summary className="aw-window-summary">
+                      <strong>{timestamp(item.start_ms, forceHours)} – {timestamp(item.end_ms, forceHours)}</strong>
+                      <Pill tone={item.status === 'NO_MATCH' || matches.length === 0 ? 'gray' : 'blue'}>
+                        {item.status === 'NO_MATCH' ? 'Không có hành động' : `${matches.length} hành động`}
+                      </Pill>
+                    </summary>
+                    <div className="aw-action-list">
+                      {matches.length === 0 ? (
+                        <p className="muted aw-empty-window">Không phát hiện hành động nổi bật trong khoảng thời gian này.</p>
+                      ) : matches.map((id) => {
+                        const action = actions[id];
+                        return action ? renderActionCard(action, item.id) : null;
+                      })}
+                    </div>
+                  </details>
+                ))}
+              </div>
+            )}
+          </div>
 
           {totalPages > 1 ? (
             <nav className="aw-pagination" aria-label="Phân trang kết quả phân tích">
