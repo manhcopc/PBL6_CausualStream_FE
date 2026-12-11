@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Clock3, Image as ImageIcon, Play, RefreshCw, RotateCcw, Search } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Clock3, Image as ImageIcon, Play, RefreshCw, RotateCcw, Search, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { analysisResults, evidenceImage, retryVideo, type AnalysisResults, type VideoJob } from '@/adapters/api/videoJobs';
 import { Button, Pill } from '@/presentation/components';
 
@@ -84,9 +85,120 @@ function timestamp(ms: number) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-function Evidence({ sessionId, id, at }: { sessionId: string; id: string; at: number }) {
+interface PreviewImage {
+  url: string;
+  alt: string;
+  timeLabel: string;
+}
+
+function EvidenceLightbox({ image, onClose }: { image: PreviewImage; onClose: () => void }) {
+  const [zoom, setZoom] = useState(1);
+  const zoomIn = () => setZoom((value) => Math.min(3, Number((value + 0.25).toFixed(2))));
+  const zoomOut = () => setZoom((value) => Math.max(0.5, Number((value - 0.25).toFixed(2))));
+  const resetZoom = () => setZoom(1);
+
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+      else if (event.key === '+' || event.key === '=') zoomIn();
+      else if (event.key === '-') zoomOut();
+      else if (event.key === '0') resetZoom();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [onClose]);
+
+  return createPortal(
+    <div
+      className="lightbox-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label={image.alt}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div className="lightbox-dialog">
+        <div className="lightbox-header">
+          <div className="lightbox-title">
+            <Clock3 size={16} aria-hidden="true" />
+            <strong>{image.alt}</strong>
+          </div>
+          <div className="lightbox-controls">
+            <button
+              type="button"
+              className="lightbox-btn"
+              onClick={zoomOut}
+              disabled={zoom <= 0.5}
+              aria-label="Thu nhỏ ảnh"
+              title="Thu nhỏ (-)"
+            >
+              <ZoomOut size={18} aria-hidden="true" />
+              <span>Thu nhỏ</span>
+            </button>
+            <span className="lightbox-zoom-label" aria-live="polite">{Math.round(zoom * 100)}%</span>
+            <button
+              type="button"
+              className="lightbox-btn"
+              onClick={zoomIn}
+              disabled={zoom >= 3}
+              aria-label="Phóng to ảnh"
+              title="Phóng to (+)"
+            >
+              <ZoomIn size={18} aria-hidden="true" />
+              <span>Phóng to</span>
+            </button>
+            <button
+              type="button"
+              className="lightbox-btn"
+              onClick={resetZoom}
+              disabled={zoom === 1}
+              aria-label="Đặt lại kích thước gốc"
+              title="Đặt lại 100% (0)"
+            >
+              <RotateCcw size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="lightbox-btn lightbox-close"
+              onClick={onClose}
+              aria-label="Đóng cửa sổ xem ảnh"
+              title="Đóng (Esc)"
+            >
+              <X size={18} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+        <div className="lightbox-stage">
+          <img
+            src={image.url}
+            alt={image.alt}
+            className="lightbox-image"
+            style={{ width: `${zoom * 100}%` }}
+          />
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+function Evidence({ sessionId, id, at, onPreview }: {
+  sessionId: string;
+  id: string;
+  at: number;
+  onPreview: (image: PreviewImage) => void;
+}) {
   const [url, setUrl] = useState<string>();
   const [failed, setFailed] = useState(false);
+  const timeLabel = timestamp(at);
+  const alt = `Minh chứng tại ${timeLabel}`;
+
   useEffect(() => {
     const controller = new AbortController();
     let objectUrl: string | undefined;
@@ -105,15 +217,21 @@ function Evidence({ sessionId, id, at }: { sessionId: string; id: string; at: nu
   return (
     <figure className="evidence-card">
       {url ? (
-        <a href={url} target="_blank" rel="noopener noreferrer" title="Mở ảnh minh chứng kích thước đầy đủ">
-          <img src={url} alt={`Minh chứng tại ${timestamp(at)}`} loading="lazy" />
-        </a>
+        <button
+          type="button"
+          className="evidence-thumb-btn"
+          aria-label={`Xem phóng to ${alt}`}
+          title="Bấm để xem ảnh phóng to"
+          onClick={() => onPreview({ url, alt, timeLabel })}
+        >
+          <img src={url} alt={alt} loading="lazy" />
+        </button>
       ) : (
         <div className="evidence-placeholder">
           <small>{failed ? 'Không tải được ảnh minh chứng' : 'Đang tải ảnh…'}</small>
         </div>
       )}
-      <figcaption><Clock3 size={12} aria-hidden="true" /> {timestamp(at)}</figcaption>
+      <figcaption><Clock3 size={12} aria-hidden="true" /> {timeLabel}</figcaption>
     </figure>
   );
 }
@@ -129,6 +247,7 @@ export function AnalysisWindows({ sessionId, results, onSeek, onRetry }: {
   const [retrying, setRetrying] = useState(false);
   const [retryError, setRetryError] = useState('');
   const [openImages, setOpenImages] = useState<Record<string, boolean>>({});
+  const [previewImage, setPreviewImage] = useState<PreviewImage | null>(null);
   const query = filter.trim().toLocaleLowerCase('vi');
 
   const retry = async () => {
@@ -263,7 +382,9 @@ export function AnalysisWindows({ sessionId, results, onSeek, onRetry }: {
                           <summary>
                             <ImageIcon size={15} aria-hidden="true" /> Ảnh minh chứng ({action.images.length})
                           </summary>
-                          {openImages[imageKey] ? <EvidenceList sessionId={sessionId} images={action.images} /> : null}
+                          {openImages[imageKey] ? (
+                            <EvidenceList sessionId={sessionId} images={action.images} onPreview={setPreviewImage} />
+                          ) : null}
                         </details>
                       ) : null}
                     </article>
@@ -274,14 +395,21 @@ export function AnalysisWindows({ sessionId, results, onSeek, onRetry }: {
           ))}
         </div>
       )}
+      {previewImage ? <EvidenceLightbox image={previewImage} onClose={() => setPreviewImage(null)} /> : null}
     </section>
   );
 }
 
-function EvidenceList({ sessionId, images }: { sessionId: string; images: Array<{ id: string; timestamp_ms: number }> }) {
+function EvidenceList({ sessionId, images, onPreview }: {
+  sessionId: string;
+  images: Array<{ id: string; timestamp_ms: number }>;
+  onPreview: (image: PreviewImage) => void;
+}) {
   return (
     <div className="evidence-grid">
-      {images.map((image) => <Evidence key={image.id} sessionId={sessionId} id={image.id} at={image.timestamp_ms} />)}
+      {images.map((image) => (
+        <Evidence key={image.id} sessionId={sessionId} id={image.id} at={image.timestamp_ms} onPreview={onPreview} />
+      ))}
     </div>
   );
 }
