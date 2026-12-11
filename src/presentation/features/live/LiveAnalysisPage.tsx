@@ -153,7 +153,7 @@ export function LiveAnalysisPage() {
       {error ? <div className="notice warning" role="alert"><strong>Không thể tiếp tục phiên:</strong> {error}</div> : null}
       {cameraError ? <div className="notice warning" role="alert">{cameraError}</div> : null}
       <p className="video-live-hint">
-        Muốn phân tích tệp video có sẵn (MP4, WebM, MOV) và xuất JSON/CSV?{' '}
+        Muốn tải tệp video có sẵn (MP4, WebM, MOV) lên để phân tích chạy nền và xem ảnh minh chứng?{' '}
         <Link to="/video-analysis" className="text-link">Mở Phân tích video</Link>.
       </p>
       <div className="live-grid">

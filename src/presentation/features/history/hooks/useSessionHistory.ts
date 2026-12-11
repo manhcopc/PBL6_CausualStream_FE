@@ -35,16 +35,16 @@ export function useSessionHistory() {
     setIsLoading(true);
     setIsLoadingMore(false);
     setError('');
-    setSessions([]);
-    setTotal(0);
-    setSelectedId('');
-    setEvents([]);
     causalStreamRepository.listSessions({ modelId: modelFilter || undefined, limit: PAGE_SIZE }, controller.signal)
       .then((page) => {
         if (controller.signal.aborted) return;
         setSessions(page.items);
         setTotal(page.total);
-        setSelectedId(page.items[0]?.id ?? '');
+        setSelectedId((current) => (
+          current && page.items.some((item) => item.id === current)
+            ? current
+            : page.items[0]?.id ?? ''
+        ));
       })
       .catch((requestError) => {
         if (!(requestError instanceof ApiError && requestError.code === 'REQUEST_ABORTED')) setError(describeError(requestError));

@@ -1,28 +1,43 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Play } from 'lucide-react';
+import { CheckCircle2, CloudUpload, Film, Play, X } from 'lucide-react';
 import { uploadVideo, type VideoJob } from '@/adapters/api/videoJobs';
-import { Button, Card, PageHeader, PageShell } from '@/presentation/components';
+import { Button, Card, CardTitle, PageHeader, PageShell, Pill } from '@/presentation/components';
 import { ModelPicker } from '@/presentation/features/live/ModelPicker';
 import { AnalysisWindows, useAnalysisWindows } from './AnalysisWindows';
 
 const MAX_VIDEO_BYTES = 500 * 1024 * 1024;
+const MAX_VIDEO_SECONDS = 30 * 60;
+
+const formatFileSize = (bytes: number): string => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+
+const formatDuration = (seconds: number): string => {
+  if (!Number.isFinite(seconds) || seconds < 0) return 'Chưa xác định';
+  const minutes = Math.floor(seconds / 60);
+  const remainder = Math.floor(seconds % 60);
+  return `${String(minutes).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`;
+};
 
 export function VideoAnalysisPage() {
   const [file, setFile] = useState<File | null>(null);
   const [modelId, setModelId] = useState('');
   const [url, setUrl] = useState('');
+  const [durationSec, setDurationSec] = useState<number | null>(null);
   const [job, setJob] = useState<VideoJob>();
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
   const video = useRef<HTMLVideoElement>(null);
   const upload = useRef<AbortController>();
   const sessionId = !uploading && job?.status !== 'UPLOADING' ? job?.session_id : undefined;
-  const { results, error: resultsError } = useAnalysisWindows(sessionId, true);
-  const uploadingPercent = file && job ? Math.floor(100 * job.uploaded_bytes / file.size) : 0;
+  const { results, error: resultsError, isLoading: resultsLoading, reload: reloadResults } = useAnalysisWindows(sessionId, true);
+  const uploadingPercent = file && job ? Math.min(100, Math.floor(100 * job.uploaded_bytes / file.size)) : 0;
+  const durationExceeded = durationSec !== null && durationSec > MAX_VIDEO_SECONDS;
 
   useEffect(() => {
-    if (!file) return;
+    if (!file) {
+      setUrl('');
+      return;
+    }
     const objectUrl = URL.createObjectURL(file);
     setUrl(objectUrl);
     return () => URL.revokeObjectURL(objectUrl);
@@ -36,8 +51,24 @@ export function VideoAnalysisPage() {
     return () => window.removeEventListener('beforeunload', warn);
   }, [uploading]);
 
+  const selectFile = (selected?: File) => {
+    if (!selected || uploading) return;
+    if (!selected.size || selected.size > MAX_VIDEO_BYTES) {
+      setError('Tệp video trống hoặc vượt quá giới hạn 500 MB.');
+      return;
+    }
+    if (selected.type && !selected.type.startsWith('video/')) {
+      setError('Vui lòng chọn tệp video hợp lệ (MP4, WebM hoặc MOV).');
+      return;
+    }
+    setFile(selected);
+    setDurationSec(null);
+    setJob(undefined);
+    setError('');
+  };
+
   async function start() {
-    if (!file || !modelId || uploading) return;
+    if (!file || !modelId || uploading || durationExceeded) return;
     const controller = new AbortController();
     upload.current = controller;
     setUploading(true);
@@ -46,52 +77,143 @@ export function VideoAnalysisPage() {
     try {
       setJob(await uploadVideo(file, modelId, controller.signal, setJob));
     } catch (failure) {
-      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Không thể tải video.');
+      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Không thể tải video lên máy chủ.');
     } finally {
-      if (!controller.signal.aborted) setUploading(false);
+      if (upload.current === controller) upload.current = undefined;
+      setUploading(false);
     }
   }
 
-  return <PageShell>
-    <PageHeader
-      eyebrow="Phân tích video"
-      title={<>Phân tích <span>video</span></>}
-      description="Xem trước video trên thiết bị và gửi tệp để Backend phân tích."
-    />
-    <div className="video-main-grid">
-      <Card className="video-preview-card">
-        <label>Chọn tệp video
-          <input type="file" accept=".mp4,.webm,.mov" disabled={uploading} onChange={(event) => {
-            const selected = event.currentTarget.files?.[0];
-            if (!selected) return;
-            if (!selected.size || selected.size > MAX_VIDEO_BYTES) {
-              setError('Chọn tệp video có dung lượng từ 1 byte đến 500 MiB.');
-              return;
-            }
-            setFile(selected);
-            setJob(undefined);
-            setError('');
-          }} />
-        </label>
-        <small>MP4, WebM hoặc MOV · Tối đa 500 MiB và 30 phút</small>
-        <ModelPicker value={modelId} onChange={setModelId} disabled={uploading} />
-        {url ? <div className="video-preview-stage">
-          <video ref={video} src={url} controls playsInline />
-        </div> : null}
-        <div className="control-row">
-          <Button icon={Play} onClick={() => void start()} disabled={!file || !modelId || uploading}>
-            {uploading ? `Đang tải lên · ${uploadingPercent}%` : 'Bắt đầu phân tích'}
-          </Button>
-        </div>
-        {uploading ? <p role="status">Giữ trang mở đến khi tệp tải xong.</p> : null}
-        {sessionId ? <p>Phiên đã được lưu. Bạn có thể rời trang và xem kết quả trong <Link to="/history">Lịch sử</Link>.</p> : null}
-      </Card>
-      <Card>
-        {error || resultsError ? <p role="alert">{error || resultsError}</p> : null}
-        {sessionId && results ? <AnalysisWindows key={sessionId} sessionId={sessionId} results={results} onRetry={setJob} onSeek={(ms) => {
-          if (video.current) video.current.currentTime = ms / 1000;
-        }} /> : null}
-      </Card>
-    </div>
-  </PageShell>;
+  function cancelUpload() {
+    upload.current?.abort();
+    upload.current = undefined;
+    setUploading(false);
+    setJob(undefined);
+    setError('Đã hủy tải video lên.');
+  }
+
+  return (
+    <PageShell>
+      <PageHeader
+        eyebrow="Phân tích video"
+        title={<>Phân tích <span>video</span></>}
+        description="Tải tệp video lên để hệ thống phân tích chạy nền, theo dõi kết quả theo từng đoạn thời gian và xem ảnh minh chứng."
+        action={
+          <Pill tone={sessionId ? 'green' : uploading ? 'amber' : 'blue'}>
+            {uploading ? `Đang tải lên · ${uploadingPercent}%` : sessionId ? `Phiên #${sessionId.slice(0, 8)}` : 'Sẵn sàng tải lên'}
+          </Pill>
+        }
+      />
+      <p className="video-live-hint">
+        Muốn phân tích camera, chia sẻ tab hoặc livestream YouTube?{' '}
+        <Link to="/live" className="text-link">Mở Phân tích trực tiếp</Link>.
+      </p>
+      <div className="video-main-grid">
+        <Card className="video-preview-card">
+          <label
+            className={`drop-zone ${file ? 'is-compact' : ''}`}
+            onDragOver={(event) => event.preventDefault()}
+            onDrop={(event) => {
+              event.preventDefault();
+              selectFile(event.dataTransfer.files[0]);
+            }}
+          >
+            <input
+              type="file"
+              accept=".mp4,.webm,.mov,video/mp4,video/webm,video/quicktime"
+              disabled={uploading}
+              onChange={(event) => selectFile(event.currentTarget.files?.[0])}
+            />
+            <CloudUpload size={file ? 32 : 56} aria-hidden="true" />
+            <div className="drop-zone-copy">
+              <strong>{file?.name ?? 'Chọn hoặc kéo thả video để phân tích'}</strong>
+              <span>
+                {file
+                  ? `${formatFileSize(file.size)}${durationSec !== null ? ` · ${formatDuration(durationSec)}` : ''} · Bấm để chọn tệp khác`
+                  : 'Hỗ trợ MP4, WebM hoặc MOV · Tối đa 500 MB và 30 phút'}
+              </span>
+            </div>
+          </label>
+          <ModelPicker value={modelId} onChange={setModelId} disabled={uploading} />
+          {durationExceeded ? (
+            <div className="notice warning" role="alert">
+              Video dài {formatDuration(durationSec)} — vượt quá giới hạn tối đa 30 phút.
+            </div>
+          ) : null}
+          {url ? (
+            <div className="video-preview-stage">
+              <video
+                ref={video}
+                src={url}
+                controls
+                playsInline
+                onLoadedMetadata={(event) => setDurationSec(event.currentTarget.duration)}
+              />
+            </div>
+          ) : null}
+          {uploading ? (
+            <div className="aw-upload-progress" role="status">
+              <div className="aw-status-header">
+                <strong>Đang tải video lên máy chủ · {uploadingPercent}%</strong>
+                <small>Giữ trang mở cho đến khi tải xong.</small>
+              </div>
+              <div
+                className="aw-progress-track"
+                role="progressbar"
+                aria-label="Tiến độ tải video lên"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={uploadingPercent}
+              >
+                <span style={{ width: `${uploadingPercent}%` }} />
+              </div>
+            </div>
+          ) : null}
+          <div className="control-row">
+            <Button icon={Play} onClick={() => void start()} disabled={!file || !modelId || uploading || durationExceeded}>
+              {uploading ? `Đang tải lên · ${uploadingPercent}%` : 'Bắt đầu phân tích'}
+            </Button>
+            {uploading ? (
+              <Button icon={X} variant="danger" onClick={cancelUpload}>Hủy tải lên</Button>
+            ) : null}
+          </div>
+          {sessionId ? (
+            <div className="notice success" role="status">
+              <CheckCircle2 size={18} aria-hidden="true" />
+              <span>Phiên đã được lưu và chạy nền. Bạn có thể rời trang và xem lại kết quả trong <Link to="/history" className="text-link">Lịch sử</Link>.</span>
+            </div>
+          ) : null}
+        </Card>
+        <Card className="video-results-card">
+          <CardTitle icon={Film} title="Kết quả phân tích & ảnh minh chứng" />
+          {error || resultsError ? <div className="notice warning" role="alert">{error || resultsError}</div> : null}
+          {sessionId && results ? (
+            <AnalysisWindows
+              key={sessionId}
+              sessionId={sessionId}
+              results={results}
+              onRetry={(nextJob) => {
+                setJob(nextJob);
+                reloadResults(true);
+              }}
+              onSeek={(ms) => {
+                if (video.current) {
+                  video.current.currentTime = ms / 1000;
+                  void video.current.play().catch(() => undefined);
+                }
+              }}
+            />
+          ) : sessionId && resultsLoading ? (
+            <div className="notice" role="status">Đang kết nối để nhận tiến độ phân tích từ máy chủ...</div>
+          ) : (
+            <div className="empty-cta-box compact-empty">
+              <Film size={36} aria-hidden="true" />
+              <strong>Chưa có kết quả phân tích</strong>
+              <p>Chọn tệp video, chọn mô hình phù hợp rồi bấm “Bắt đầu phân tích”. Các mốc hành động và ảnh minh chứng sẽ hiển thị tại đây.</p>
+            </div>
+          )}
+        </Card>
+      </div>
+    </PageShell>
+  );
 }

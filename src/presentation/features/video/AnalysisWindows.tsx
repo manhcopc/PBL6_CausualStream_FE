@@ -1,34 +1,70 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { Clock3, Image as ImageIcon, Play, RefreshCw, RotateCcw, Search } from 'lucide-react';
 import { analysisResults, evidenceImage, retryVideo, type AnalysisResults, type VideoJob } from '@/adapters/api/videoJobs';
+import { Button, Pill } from '@/presentation/components';
 
 const statuses: Record<VideoJob['status'], string> = {
-  UPLOADING: 'Đang tải video',
-  QUEUED: 'Đang chờ AI',
-  PROCESSING: 'Đang phân tích',
-  COMPLETED: 'Hoàn tất',
+  UPLOADING: 'Đang tải video lên',
+  QUEUED: 'Đang chờ AI xử lý',
+  PROCESSING: 'Đang phân tích video',
+  COMPLETED: 'Hoàn tất phân tích',
   FAILED: 'Phiên gặp lỗi',
+};
+
+const statusTone: Record<VideoJob['status'], 'blue' | 'amber' | 'green' | 'red'> = {
+  UPLOADING: 'blue',
+  QUEUED: 'amber',
+  PROCESSING: 'blue',
+  COMPLETED: 'green',
+  FAILED: 'red',
 };
 
 export function useAnalysisWindows(sessionId: string | undefined, watch = false) {
   const [results, setResults] = useState<AnalysisResults | null>(null);
   const [error, setError] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const [reloadCount, setReloadCount] = useState(0);
+  const [forceWatch, setForceWatch] = useState(false);
+
+  const reload = useCallback((shouldWatch = false) => {
+    if (shouldWatch) setForceWatch(true);
+    setReloadCount((count) => count + 1);
+  }, []);
+
   useEffect(() => {
-    setResults(null);
+    setForceWatch(false);
+  }, [sessionId]);
+
+  useEffect(() => {
     setError('');
-    if (!sessionId) return;
+    if (!sessionId) {
+      setResults(null);
+      setIsLoading(false);
+      return;
+    }
     const controller = new AbortController();
     let timer: number | undefined;
+    let firstLoad = true;
+    setIsLoading(true);
     const load = async () => {
-      let again = watch;
+      let again = watch || forceWatch;
       try {
         const snapshot = await analysisResults(sessionId, controller.signal);
         if (controller.signal.aborted) return;
         setResults(snapshot);
         setError('');
-        if (snapshot.job?.status === 'COMPLETED' || snapshot.job?.status === 'FAILED') again = false;
+        if (snapshot.job?.status === 'COMPLETED' || snapshot.job?.status === 'FAILED') {
+          again = false;
+          setForceWatch(false);
+        }
       } catch (failure) {
         if (!controller.signal.aborted) {
-          setError(failure instanceof Error ? failure.message : 'Không tải được kết quả.');
+          setError(failure instanceof Error ? failure.message : 'Không tải được kết quả phân tích.');
+        }
+      } finally {
+        if (firstLoad && !controller.signal.aborted) {
+          firstLoad = false;
+          setIsLoading(false);
         }
       }
       if (again && !controller.signal.aborted) timer = window.setTimeout(load, 2500);
@@ -38,12 +74,13 @@ export function useAnalysisWindows(sessionId: string | undefined, watch = false)
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [sessionId, watch]);
-  return { results, error };
+  }, [sessionId, watch, forceWatch, reloadCount]);
+
+  return { results, error, isLoading, reload };
 }
 
 function timestamp(ms: number) {
-  const seconds = Math.floor(ms / 1000);
+  const seconds = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
@@ -53,6 +90,7 @@ function Evidence({ sessionId, id, at }: { sessionId: string; id: string; at: nu
   useEffect(() => {
     const controller = new AbortController();
     let objectUrl: string | undefined;
+    setFailed(false);
     evidenceImage(sessionId, id, controller.signal).then((blob) => {
       if (controller.signal.aborted) return;
       objectUrl = URL.createObjectURL(blob);
@@ -63,13 +101,27 @@ function Evidence({ sessionId, id, at }: { sessionId: string; id: string; at: nu
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [sessionId, id]);
-  return url
-    ? <img src={url} alt={`Minh chứng tại ${timestamp(at)}`} width={240} style={{ maxWidth: '100%' }} />
-    : <small>{failed ? 'Không tải được ảnh minh chứng' : 'Đang tải ảnh…'}</small>;
+
+  return (
+    <figure className="evidence-card">
+      {url ? (
+        <a href={url} target="_blank" rel="noopener noreferrer" title="Mở ảnh minh chứng kích thước đầy đủ">
+          <img src={url} alt={`Minh chứng tại ${timestamp(at)}`} loading="lazy" />
+        </a>
+      ) : (
+        <div className="evidence-placeholder">
+          <small>{failed ? 'Không tải được ảnh minh chứng' : 'Đang tải ảnh…'}</small>
+        </div>
+      )}
+      <figcaption><Clock3 size={12} aria-hidden="true" /> {timestamp(at)}</figcaption>
+    </figure>
+  );
 }
 
 export function AnalysisWindows({ sessionId, results, onSeek, onRetry }: {
-  sessionId: string; results: AnalysisResults; onSeek?: (ms: number) => void;
+  sessionId: string;
+  results: AnalysisResults;
+  onSeek?: (ms: number) => void;
   onRetry?: (job: VideoJob) => void;
 }) {
   const { items, actions, job } = results;
@@ -86,55 +138,150 @@ export function AnalysisWindows({ sessionId, results, onSeek, onRetry }: {
     try {
       onRetry?.(await retryVideo(job.id));
     } catch (failure) {
-      setRetryError(failure instanceof Error ? failure.message : 'Không thể thử lại.');
+      setRetryError(failure instanceof Error ? failure.message : 'Không thể thử lại phiên này.');
     } finally {
       setRetrying(false);
     }
   };
+
   const progress = job?.duration_ms
     ? Math.min(100, Math.floor(100 * job.progress_ms / job.duration_ms))
     : null;
-  return <section aria-label="Kết quả phân tích">
-    {job ? <div role="status">
-      <strong>{statuses[job.status]}</strong>
-      {' · '}{timestamp(job.progress_ms)} đã phân tích
-      {progress !== null && job.status === 'PROCESSING' ? <> · {progress}%</> : null}
-      {job.error ? <p role="alert">{job.error}</p> : null}
-      {onRetry && job.can_retry ? <button type="button" disabled={retrying} onClick={() => void retry()}>Thử lại</button> : null}
-      {retryError ? <p role="alert">{retryError}</p> : null}
-    </div> : null}
-    {items.length ? <label>Tìm hành động <input type="search" value={filter} onChange={(e) => setFilter(e.target.value)} /></label> : null}
-    {items.map((item) => {
-      const matches = query ? item.action_ids.filter((id) =>
-        [actions[id].caption, actions[id].track_id ?? ''].some((text) => text.toLocaleLowerCase('vi').includes(query)),
-      ) : item.action_ids;
-      if (query && !matches.length) return null;
-      return <details key={item.id}>
-      <summary>{timestamp(item.start_ms)}–{timestamp(item.end_ms)} · {
-        item.status === 'NO_MATCH' ? 'Không có hành động' : `${matches.length} kết quả`
-      }</summary>
-      {matches.map((id) => {
-        const action = actions[id];
-        const imageKey = `${item.id}:${id}`;
-        return <article key={id}>
-          <p>{action.caption}</p>
-          <p>{timestamp(action.start_ms)}–{timestamp(action.end_ms)}
-            {action.track_id ? ` · Người ${action.track_id}` : ''}
-            {onSeek ? <> · <button type="button" onClick={() => onSeek(action.start_ms)}>Đến đoạn này</button></> : null}
-          </p>
-          {action.images.length ? <details onToggle={(e) => {
-            const open = e.currentTarget.open;
-            setOpenImages((state) => ({ ...state, [imageKey]: open }));
-          }}>
-            <summary>Ảnh minh chứng ({action.images.length})</summary>
-            {openImages[imageKey] ? <EvidenceList sessionId={sessionId} images={action.images} /> : null}
-          </details> : null}
-        </article>;
-      })}
-    </details>; })}
-  </section>;
+
+  const visibleItems = items.flatMap((item) => {
+    const validIds = item.action_ids.filter((id) => Boolean(actions[id]));
+    const matches = query
+      ? validIds.filter((id) => {
+          const action = actions[id];
+          return [action.caption, action.track_id ?? ''].some((text) => text.toLocaleLowerCase('vi').includes(query));
+        })
+      : validIds;
+    if (query && !matches.length) return [];
+    return [{ item, matches }];
+  });
+
+  return (
+    <section className="aw-panel" aria-label="Kết quả phân tích theo cửa sổ thời gian">
+      {job ? (
+        <div className="aw-status-card" role="status">
+          <div className="aw-status-header">
+            <Pill tone={statusTone[job.status]}>{statuses[job.status]}</Pill>
+            <span className="aw-status-meta">
+              {timestamp(job.progress_ms)}
+              {job.duration_ms ? ` / ${timestamp(job.duration_ms)}` : ''} đã phân tích
+              {progress !== null && job.status === 'PROCESSING' ? ` · ${progress}%` : ''}
+            </span>
+            {onRetry && job.can_retry ? (
+              <Button icon={RefreshCw} variant="secondary" disabled={retrying} onClick={() => void retry()}>
+                {retrying ? 'Đang gửi lại...' : 'Thử lại'}
+              </Button>
+            ) : null}
+          </div>
+          {progress !== null && (job.status === 'PROCESSING' || job.status === 'QUEUED') ? (
+            <div
+              className="aw-progress-track"
+              role="progressbar"
+              aria-label="Tiến độ phân tích video"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={progress}
+            >
+              <span style={{ width: `${progress}%` }} />
+            </div>
+          ) : null}
+          {job.error ? <div className="notice warning" role="alert">{job.error}</div> : null}
+          {retryError ? <div className="notice warning" role="alert">{retryError}</div> : null}
+        </div>
+      ) : null}
+
+      {items.length > 0 ? (
+        <div className="aw-toolbar">
+          <label className="search-box aw-search">
+            <Search size={18} aria-hidden="true" />
+            <input
+              type="search"
+              aria-label="Tìm hành động trong kết quả phân tích"
+              placeholder="Tìm mô tả hành động hoặc mã người..."
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+            />
+          </label>
+          {query ? (
+            <Button icon={RotateCcw} variant="ghost" onClick={() => setFilter('')}>Xóa từ khóa</Button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {items.length === 0 ? (
+        <div className="notice">
+          {job && (job.status === 'QUEUED' || job.status === 'PROCESSING' || job.status === 'UPLOADING')
+            ? 'Hệ thống đang xử lý video. Các đoạn hành động và ảnh minh chứng sẽ xuất hiện dần tại đây.'
+            : 'Chưa có cửa sổ phân tích nào được ghi nhận cho phiên này.'}
+        </div>
+      ) : visibleItems.length === 0 ? (
+        <div className="table-empty">
+          <p>Không tìm thấy hành động nào khớp với từ khóa “{filter.trim()}”.</p>
+          <Button icon={RotateCcw} variant="secondary" onClick={() => setFilter('')}>Xóa từ khóa</Button>
+        </div>
+      ) : (
+        <div className="aw-window-list">
+          {visibleItems.map(({ item, matches }) => (
+            <details key={item.id} className="aw-window" open={Boolean(query) || matches.length > 0}>
+              <summary className="aw-window-summary">
+                <strong>{timestamp(item.start_ms)} – {timestamp(item.end_ms)}</strong>
+                <Pill tone={item.status === 'NO_MATCH' || matches.length === 0 ? 'gray' : 'blue'}>
+                  {item.status === 'NO_MATCH' ? 'Không có hành động' : `${matches.length} hành động`}
+                </Pill>
+              </summary>
+              <div className="aw-action-list">
+                {matches.length === 0 ? (
+                  <p className="muted aw-empty-window">Không phát hiện hành động nổi bật trong khoảng thời gian này.</p>
+                ) : matches.map((id) => {
+                  const action = actions[id];
+                  if (!action) return null;
+                  const imageKey = `${item.id}:${id}`;
+                  return (
+                    <article key={id} className="aw-action-card">
+                      <p className="aw-action-caption">{action.caption}</p>
+                      <div className="aw-action-meta">
+                        <span>{timestamp(action.start_ms)} – {timestamp(action.end_ms)}</span>
+                        {action.track_id ? <Pill tone="gray">Người {action.track_id}</Pill> : null}
+                        {onSeek ? (
+                          <button type="button" className="inline-retry-btn" onClick={() => onSeek(action.start_ms)}>
+                            <Play size={13} aria-hidden="true" /> Đến đoạn này
+                          </button>
+                        ) : null}
+                      </div>
+                      {action.images.length > 0 ? (
+                        <details
+                          className="aw-evidence-toggle"
+                          onToggle={(event) => {
+                            const open = event.currentTarget.open;
+                            setOpenImages((state) => ({ ...state, [imageKey]: open }));
+                          }}
+                        >
+                          <summary>
+                            <ImageIcon size={15} aria-hidden="true" /> Ảnh minh chứng ({action.images.length})
+                          </summary>
+                          {openImages[imageKey] ? <EvidenceList sessionId={sessionId} images={action.images} /> : null}
+                        </details>
+                      ) : null}
+                    </article>
+                  );
+                })}
+              </div>
+            </details>
+          ))}
+        </div>
+      )}
+    </section>
+  );
 }
 
 function EvidenceList({ sessionId, images }: { sessionId: string; images: Array<{ id: string; timestamp_ms: number }> }) {
-  return <div>{images.map((image) => <Evidence key={image.id} sessionId={sessionId} id={image.id} at={image.timestamp_ms} />)}</div>;
+  return (
+    <div className="evidence-grid">
+      {images.map((image) => <Evidence key={image.id} sessionId={sessionId} id={image.id} at={image.timestamp_ms} />)}
+    </div>
+  );
 }

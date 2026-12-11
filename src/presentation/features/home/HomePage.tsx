@@ -41,8 +41,8 @@ export function HomePage() {
               <div className="round-icon"><Video size={30} aria-hidden="true" /></div>
               <div>
                 <strong>Phân tích tệp video</strong>
-                <span>Chọn video MP4, WebM hoặc MOV từ thiết bị để phân tích và xuất kết quả JSON/CSV.</span>
-                <em>Chọn video</em>
+                <span>Tải video MP4, WebM hoặc MOV lên để phân tích chạy nền và xem ảnh minh chứng trong Lịch sử.</span>
+                <em>Tải video lên</em>
               </div>
             </Link>
           </div>
