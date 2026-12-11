@@ -315,54 +315,6 @@ function EvidenceLightbox({
   );
 }
 
-function ActionThumbnail({
-  sessionId,
-  imageId,
-  count,
-  alt,
-}: {
-  sessionId: string;
-  imageId: string;
-  count: number;
-  alt: string;
-}) {
-  const [url, setUrl] = useState<string>();
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    let objectUrl: string | undefined;
-    setFailed(false);
-    evidenceImage(sessionId, imageId, controller.signal)
-      .then((blob) => {
-        if (controller.signal.aborted) return;
-        objectUrl = URL.createObjectURL(blob);
-        setUrl(objectUrl);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setFailed(true);
-      });
-    return () => {
-      controller.abort();
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [sessionId, imageId]);
-
-  return (
-    <div className="aw-action-thumb">
-      {url ? (
-        <img src={url} alt={alt} loading="lazy" />
-      ) : (
-        <div className="aw-thumb-placeholder">
-          <ImageIcon size={20} aria-hidden="true" />
-          <small>{failed ? 'Lỗi ảnh' : 'Đang tải…'}</small>
-        </div>
-      )}
-      {count > 1 ? <span className="aw-thumb-badge">+{count - 1} ảnh</span> : null}
-    </div>
-  );
-}
-
 export function AnalysisWindows({ sessionId, results, onSeek, onRetry }: {
   sessionId: string;
   results: AnalysisResults;
@@ -515,8 +467,8 @@ export function AnalysisWindows({ sessionId, results, onSeek, onRetry }: {
   const hasFilters = Boolean(query) || selectedBucket !== null;
 
   const renderActionCard = (action: AnalysisResults['actions'][string], keyPrefix: string) => {
-    const firstImage = action.images[0];
-    const hasImages = Boolean(firstImage);
+    const imageCount = action.images.length;
+    const hasImages = imageCount > 0;
     return (
       <article
         key={`${keyPrefix}:${action.id}`}
@@ -532,20 +484,16 @@ export function AnalysisWindows({ sessionId, results, onSeek, onRetry }: {
           }
         } : undefined}
       >
-        {firstImage ? (
-          <ActionThumbnail
-            sessionId={sessionId}
-            imageId={firstImage.id}
-            count={action.images.length}
-            alt={action.caption}
-          />
-        ) : null}
         <div className="aw-action-body">
           <p className="aw-action-caption">{action.caption}</p>
           <div className="aw-action-meta">
             <span><Clock3 size={13} aria-hidden="true" /> {timestamp(action.start_ms, forceHours)} – {timestamp(action.end_ms, forceHours)}</span>
             {action.track_id ? <Pill tone="gray">Người {action.track_id}</Pill> : null}
-            {hasImages ? <span className="aw-click-hint"><ZoomIn size={13} aria-hidden="true" /> Xem ảnh</span> : null}
+            {hasImages ? (
+              <span className="aw-click-hint">
+                <ImageIcon size={13} aria-hidden="true" /> {imageCount > 1 ? `Xem ${imageCount} ảnh` : 'Xem ảnh'}
+              </span>
+            ) : null}
             {onSeek ? (
               <button
                 type="button"
