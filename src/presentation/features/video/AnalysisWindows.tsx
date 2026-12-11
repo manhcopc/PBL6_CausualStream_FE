@@ -1,8 +1,15 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Clock3, Image as ImageIcon, Play, RefreshCw, RotateCcw, Search, X, ZoomIn, ZoomOut } from 'lucide-react';
+import {
+  ChevronLeft, ChevronRight, Clock3, Image as ImageIcon, Layers, ListFilter,
+  Play, RefreshCw, RotateCcw, Search, X, ZoomIn, ZoomOut,
+} from 'lucide-react';
 import { analysisResults, evidenceImage, retryVideo, type AnalysisResults, type VideoJob } from '@/adapters/api/videoJobs';
 import { Button, Pill } from '@/presentation/components';
+
+const PAGE_SIZE = 20;
+const HOUR_MS = 60 * 60 * 1000;
+const QUARTER_HOUR_MS = 15 * 60 * 1000;
 
 const statuses: Record<VideoJob['status'], string> = {
   UPLOADING: 'Đang tải video lên',
@@ -22,7 +29,6 @@ const statusTone: Record<VideoJob['status'], 'blue' | 'amber' | 'green' | 'red'>
 
 export function useAnalysisWindows(sessionId: string | undefined, watch = false) {
   const [results, setResults] = useState<AnalysisResults | null>(null);
-  const [resultsSessionId, setResultsSessionId] = useState<string>();
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [reloadCount, setReloadCount] = useState(0);
@@ -41,7 +47,6 @@ export function useAnalysisWindows(sessionId: string | undefined, watch = false)
     setError('');
     if (!sessionId) {
       setResults(null);
-      setResultsSessionId(undefined);
       setIsLoading(false);
       return;
     }
@@ -55,7 +60,6 @@ export function useAnalysisWindows(sessionId: string | undefined, watch = false)
         const snapshot = await analysisResults(sessionId, controller.signal);
         if (controller.signal.aborted) return;
         setResults(snapshot);
-        setResultsSessionId(sessionId);
         setError('');
         if (snapshot.job?.status === 'COMPLETED' || snapshot.job?.status === 'FAILED') {
           again = false;
@@ -80,12 +84,28 @@ export function useAnalysisWindows(sessionId: string | undefined, watch = false)
     };
   }, [sessionId, watch, forceWatch, reloadCount]);
 
-  return { results: resultsSessionId === sessionId ? results : null, error, isLoading, reload };
+  return { results, error, isLoading, reload };
 }
 
-function timestamp(ms: number) {
-  const seconds = Math.max(0, Math.floor(ms / 1000));
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+function timestamp(ms: number, forceHours = false) {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  if (hours > 0 || forceHours) {
+    return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+  }
+  return `${minutes}:${String(seconds).padStart(2, '0')}`;
+}
+
+function parseTimeInput(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const parts = trimmed.split(':').map((part) => Number(part));
+  if (parts.some((value) => !Number.isFinite(value) || value < 0)) return null;
+  if (parts.length === 2) return (parts[0] * 60 + parts[1]) * 1000;
+  if (parts.length === 3) return (parts[0] * 3600 + parts[1] * 60 + parts[2]) * 1000;
+  return null;
 }
 
 interface PreviewImage {
@@ -191,15 +211,16 @@ function EvidenceLightbox({ image, onClose }: { image: PreviewImage; onClose: ()
   );
 }
 
-function Evidence({ sessionId, id, at, onPreview }: {
+function Evidence({ sessionId, id, at, forceHours, onPreview }: {
   sessionId: string;
   id: string;
   at: number;
+  forceHours: boolean;
   onPreview: (image: PreviewImage) => void;
 }) {
   const [url, setUrl] = useState<string>();
   const [failed, setFailed] = useState(false);
-  const timeLabel = timestamp(at);
+  const timeLabel = timestamp(at, forceHours);
   const alt = `Minh chứng tại ${timeLabel}`;
 
   useEffect(() => {
@@ -246,12 +267,89 @@ export function AnalysisWindows({ sessionId, results, onSeek, onRetry }: {
   onRetry?: (job: VideoJob) => void;
 }) {
   const { items, actions, job } = results;
+  const [viewMode, setViewMode] = useState<'actions' | 'windows'>('actions');
+  const [onlyMatches, setOnlyMatches] = useState(true);
+  const [selectedBucket, setSelectedBucket] = useState<number | null>(null);
   const [filter, setFilter] = useState('');
+  const [jumpInput, setJumpInput] = useState('');
+  const [jumpNotice, setJumpNotice] = useState('');
+  const [page, setPage] = useState(1);
   const [retrying, setRetrying] = useState(false);
   const [retryError, setRetryError] = useState('');
   const [openImages, setOpenImages] = useState<Record<string, boolean>>({});
   const [previewImage, setPreviewImage] = useState<PreviewImage | null>(null);
   const query = filter.trim().toLocaleLowerCase('vi');
+
+  const maxMs = useMemo(() => {
+    let max = job?.duration_ms ?? job?.progress_ms ?? 0;
+    for (const item of items) {
+      if (item.end_ms > max) max = item.end_ms;
+    }
+    for (const action of Object.values(actions)) {
+      if (action.end_ms > max) max = action.end_ms;
+    }
+    return max;
+  }, [actions, items, job]);
+
+  const forceHours = maxMs >= HOUR_MS;
+  const bucketSizeMs = maxMs >= HOUR_MS ? HOUR_MS : maxMs > QUARTER_HOUR_MS ? QUARTER_HOUR_MS : 0;
+
+  const uniqueActions = useMemo(() => (
+    Object.values(actions).sort((a, b) => a.start_ms - b.start_ms || a.end_ms - b.end_ms)
+  ), [actions]);
+
+  const buckets = useMemo(() => {
+    if (!bucketSizeMs) return [];
+    const bucketCount = Math.max(1, Math.ceil(maxMs / bucketSizeMs));
+    const counts = new Array<number>(bucketCount).fill(0);
+    for (const action of uniqueActions) {
+      const idx = Math.min(bucketCount - 1, Math.max(0, Math.floor(action.start_ms / bucketSizeMs)));
+      counts[idx] += 1;
+    }
+    return counts.map((count, index) => ({
+      index,
+      startMs: index * bucketSizeMs,
+      endMs: Math.min(maxMs, (index + 1) * bucketSizeMs),
+      actionCount: count,
+    }));
+  }, [bucketSizeMs, maxMs, uniqueActions]);
+
+  const filteredActions = useMemo(() => uniqueActions.filter((action) => {
+    if (selectedBucket !== null && bucketSizeMs > 0) {
+      const idx = Math.floor(action.start_ms / bucketSizeMs);
+      if (idx !== selectedBucket) return false;
+    }
+    if (!query) return true;
+    return [action.caption, action.track_id ?? ''].some((text) => text.toLocaleLowerCase('vi').includes(query));
+  }), [bucketSizeMs, query, selectedBucket, uniqueActions]);
+
+  const filteredWindows = useMemo(() => items.flatMap((item) => {
+    if (selectedBucket !== null && bucketSizeMs > 0) {
+      const idx = Math.floor(item.start_ms / bucketSizeMs);
+      if (idx !== selectedBucket) return [];
+    }
+    const validIds = item.action_ids.filter((id) => Boolean(actions[id]));
+    const matches = query
+      ? validIds.filter((id) => {
+          const action = actions[id];
+          return [action.caption, action.track_id ?? ''].some((text) => text.toLocaleLowerCase('vi').includes(query));
+        })
+      : validIds;
+    if (query && !matches.length) return [];
+    if (onlyMatches && (item.status === 'NO_MATCH' || matches.length === 0)) return [];
+    return [{ item, matches }];
+  }), [actions, bucketSizeMs, items, onlyMatches, query, selectedBucket]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [viewMode, onlyMatches, selectedBucket, query]);
+
+  const totalItems = viewMode === 'actions' ? filteredActions.length : filteredWindows.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageStart = (safePage - 1) * PAGE_SIZE;
+  const pagedActions = filteredActions.slice(pageStart, pageStart + PAGE_SIZE);
+  const pagedWindows = filteredWindows.slice(pageStart, pageStart + PAGE_SIZE);
 
   const retry = async () => {
     if (!job || retrying) return;
@@ -266,21 +364,73 @@ export function AnalysisWindows({ sessionId, results, onSeek, onRetry }: {
     }
   };
 
+  const handleJump = () => {
+    const targetMs = parseTimeInput(jumpInput);
+    if (targetMs === null) {
+      setJumpNotice('Nhập mốc thời gian dạng mm:ss hoặc hh:mm:ss (ví dụ 12:30 hoặc 01:45:00).');
+      return;
+    }
+    setJumpNotice('');
+    if (bucketSizeMs > 0) {
+      const targetBucket = Math.min(buckets.length - 1, Math.max(0, Math.floor(targetMs / bucketSizeMs)));
+      setSelectedBucket(targetBucket);
+      const listInBucket = viewMode === 'actions'
+        ? uniqueActions.filter((action) => Math.floor(action.start_ms / bucketSizeMs) === targetBucket)
+        : items.filter((item) => Math.floor(item.start_ms / bucketSizeMs) === targetBucket
+            && (!onlyMatches || (item.status !== 'NO_MATCH' && item.action_ids.length > 0)));
+      const foundIndex = listInBucket.findIndex((entry) => entry.end_ms >= targetMs);
+      setPage(foundIndex >= 0 ? Math.floor(foundIndex / PAGE_SIZE) + 1 : 1);
+    } else {
+      const list = viewMode === 'actions' ? filteredActions : filteredWindows.map((entry) => entry.item);
+      const foundIndex = list.findIndex((entry) => entry.end_ms >= targetMs);
+      setPage(foundIndex >= 0 ? Math.floor(foundIndex / PAGE_SIZE) + 1 : 1);
+    }
+  };
+
   const progress = job?.duration_ms
     ? Math.min(100, Math.floor(100 * job.progress_ms / job.duration_ms))
     : null;
 
-  const visibleItems = items.flatMap((item) => {
-    const validIds = item.action_ids.filter((id) => Boolean(actions[id]));
-    const matches = query
-      ? validIds.filter((id) => {
-          const action = actions[id];
-          return [action.caption, action.track_id ?? ''].some((text) => text.toLocaleLowerCase('vi').includes(query));
-        })
-      : validIds;
-    if (query && !matches.length) return [];
-    return [{ item, matches }];
-  });
+  const hasFilters = Boolean(query) || selectedBucket !== null;
+
+  const renderActionCard = (action: AnalysisResults['actions'][string], keyPrefix: string) => {
+    const imageKey = `${keyPrefix}:${action.id}`;
+    return (
+      <article key={imageKey} className="aw-action-card">
+        <p className="aw-action-caption">{action.caption}</p>
+        <div className="aw-action-meta">
+          <span><Clock3 size={13} aria-hidden="true" /> {timestamp(action.start_ms, forceHours)} – {timestamp(action.end_ms, forceHours)}</span>
+          {action.track_id ? <Pill tone="gray">Người {action.track_id}</Pill> : null}
+          {onSeek ? (
+            <button type="button" className="inline-retry-btn" onClick={() => onSeek(action.start_ms)}>
+              <Play size={13} aria-hidden="true" /> Đến đoạn này
+            </button>
+          ) : null}
+        </div>
+        {action.images.length > 0 ? (
+          <details
+            className="aw-evidence-toggle"
+            onToggle={(event) => {
+              const open = event.currentTarget.open;
+              setOpenImages((state) => ({ ...state, [imageKey]: open }));
+            }}
+          >
+            <summary>
+              <ImageIcon size={15} aria-hidden="true" /> Ảnh minh chứng ({action.images.length})
+            </summary>
+            {openImages[imageKey] ? (
+              <EvidenceList
+                sessionId={sessionId}
+                images={action.images}
+                forceHours={forceHours}
+                onPreview={setPreviewImage}
+              />
+            ) : null}
+          </details>
+        ) : null}
+      </article>
+    );
+  };
 
   return (
     <section className="aw-panel" aria-label="Kết quả phân tích theo cửa sổ thời gian">
@@ -289,8 +439,8 @@ export function AnalysisWindows({ sessionId, results, onSeek, onRetry }: {
           <div className="aw-status-header">
             <Pill tone={statusTone[job.status]}>{statuses[job.status]}</Pill>
             <span className="aw-status-meta">
-              {timestamp(job.progress_ms)}
-              {job.duration_ms ? ` / ${timestamp(job.duration_ms)}` : ''} đã phân tích
+              {timestamp(job.progress_ms, forceHours)}
+              {job.duration_ms ? ` / ${timestamp(job.duration_ms, forceHours)}` : ''} đã phân tích
               {progress !== null && job.status === 'PROCESSING' ? ` · ${progress}%` : ''}
             </span>
             {onRetry && job.can_retry ? (
@@ -316,102 +466,209 @@ export function AnalysisWindows({ sessionId, results, onSeek, onRetry }: {
         </div>
       ) : null}
 
-      {items.length > 0 ? (
-        <div className="aw-toolbar">
-          <label className="search-box aw-search">
-            <Search size={18} aria-hidden="true" />
-            <input
-              type="search"
-              aria-label="Tìm hành động trong kết quả phân tích"
-              placeholder="Tìm mô tả hành động hoặc mã người..."
-              value={filter}
-              onChange={(event) => setFilter(event.target.value)}
-            />
-          </label>
-          {query ? (
-            <Button icon={RotateCcw} variant="ghost" onClick={() => setFilter('')}>Xóa từ khóa</Button>
+      {(items.length > 0 || uniqueActions.length > 0) ? (
+        <>
+          <div className="aw-controls-bar">
+            <div className="segmented aw-view-tabs" role="tablist" aria-label="Chế độ xem kết quả">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === 'actions'}
+                className={viewMode === 'actions' ? 'active' : ''}
+                onClick={() => setViewMode('actions')}
+              >
+                <ListFilter size={15} aria-hidden="true" /> Hành động ({uniqueActions.length})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === 'windows'}
+                className={viewMode === 'windows' ? 'active' : ''}
+                onClick={() => setViewMode('windows')}
+              >
+                <Layers size={15} aria-hidden="true" /> Cụm 15 giây ({items.length})
+              </button>
+            </div>
+            {viewMode === 'windows' ? (
+              <label className="aw-toggle-check">
+                <input
+                  type="checkbox"
+                  checked={onlyMatches}
+                  onChange={(event) => setOnlyMatches(event.target.checked)}
+                />
+                <span>Ẩn cụm không có hành động</span>
+              </label>
+            ) : null}
+          </div>
+
+          <div className="aw-toolbar">
+            <label className="search-box aw-search">
+              <Search size={18} aria-hidden="true" />
+              <input
+                type="search"
+                aria-label="Tìm hành động trong kết quả phân tích"
+                placeholder="Tìm mô tả hành động hoặc mã người..."
+                value={filter}
+                onChange={(event) => setFilter(event.target.value)}
+              />
+            </label>
+            <div className="aw-jump-box">
+              <input
+                type="text"
+                aria-label="Nhảy tới mốc thời gian"
+                placeholder={forceHours ? 'Mốc hh:mm:ss' : 'Mốc mm:ss'}
+                value={jumpInput}
+                onChange={(event) => setJumpInput(event.target.value)}
+                onKeyDown={(event) => { if (event.key === 'Enter') handleJump(); }}
+              />
+              <Button variant="secondary" onClick={handleJump}>Đi tới mốc</Button>
+            </div>
+            {hasFilters ? (
+              <Button
+                icon={RotateCcw}
+                variant="ghost"
+                onClick={() => { setFilter(''); setSelectedBucket(null); setJumpInput(''); setJumpNotice(''); }}
+              >
+                Xóa lọc
+              </Button>
+            ) : null}
+          </div>
+          {jumpNotice ? <div className="notice warning" role="alert">{jumpNotice}</div> : null}
+
+          {buckets.length > 1 ? (
+            <div className="aw-bucket-bar" role="group" aria-label="Lọc theo khung thời gian">
+              <button
+                type="button"
+                className={`aw-bucket-chip ${selectedBucket === null ? 'active' : ''}`}
+                aria-pressed={selectedBucket === null}
+                onClick={() => setSelectedBucket(null)}
+              >
+                Tất cả ({uniqueActions.length})
+              </button>
+              {buckets.map((bucket) => (
+                <button
+                  key={bucket.index}
+                  type="button"
+                  className={`aw-bucket-chip ${selectedBucket === bucket.index ? 'active' : ''}`}
+                  aria-pressed={selectedBucket === bucket.index}
+                  onClick={() => setSelectedBucket(bucket.index)}
+                >
+                  <span>{timestamp(bucket.startMs, forceHours)}–{timestamp(bucket.endMs, forceHours)}</span>
+                  <b>{bucket.actionCount}</b>
+                </button>
+              ))}
+            </div>
           ) : null}
-        </div>
+        </>
       ) : null}
 
-      {items.length === 0 ? (
+      {items.length === 0 && uniqueActions.length === 0 ? (
         <div className="notice">
           {job && (job.status === 'QUEUED' || job.status === 'PROCESSING' || job.status === 'UPLOADING')
             ? 'Hệ thống đang xử lý video. Các đoạn hành động và ảnh minh chứng sẽ xuất hiện dần tại đây.'
             : 'Chưa có cửa sổ phân tích nào được ghi nhận cho phiên này.'}
         </div>
-      ) : visibleItems.length === 0 ? (
+      ) : totalItems === 0 ? (
         <div className="table-empty">
-          <p>Không tìm thấy hành động nào khớp với từ khóa “{filter.trim()}”.</p>
-          <Button icon={RotateCcw} variant="secondary" onClick={() => setFilter('')}>Xóa từ khóa</Button>
+          <p>
+            {query
+              ? `Không tìm thấy hành động nào khớp với từ khóa “${filter.trim()}”.`
+              : selectedBucket !== null
+                ? 'Không có hành động nào trong khung thời gian đang chọn.'
+                : viewMode === 'windows' && onlyMatches
+                  ? 'Không có cụm nào chứa hành động. Tắt “Ẩn cụm không có hành động” để xem toàn bộ các cụm 15 giây.'
+                  : 'Chưa phát hiện hành động nào trong phiên này.'}
+          </p>
+          <div className="control-row">
+            {hasFilters ? (
+              <Button icon={RotateCcw} variant="secondary" onClick={() => { setFilter(''); setSelectedBucket(null); }}>
+                Xóa bộ lọc
+              </Button>
+            ) : null}
+            {viewMode === 'windows' && onlyMatches && items.length > 0 ? (
+              <Button variant="secondary" onClick={() => setOnlyMatches(false)}>Hiện tất cả cụm 15 giây</Button>
+            ) : null}
+          </div>
         </div>
       ) : (
-        <div className="aw-window-list">
-          {visibleItems.map(({ item, matches }) => (
-            <details key={item.id} className="aw-window" open={Boolean(query) || matches.length > 0}>
-              <summary className="aw-window-summary">
-                <strong>{timestamp(item.start_ms)} – {timestamp(item.end_ms)}</strong>
-                <Pill tone={item.status === 'NO_MATCH' || matches.length === 0 ? 'gray' : 'blue'}>
-                  {item.status === 'NO_MATCH' ? 'Không có hành động' : `${matches.length} hành động`}
-                </Pill>
-              </summary>
-              <div className="aw-action-list">
-                {matches.length === 0 ? (
-                  <p className="muted aw-empty-window">Không phát hiện hành động nổi bật trong khoảng thời gian này.</p>
-                ) : matches.map((id) => {
-                  const action = actions[id];
-                  if (!action) return null;
-                  const imageKey = `${item.id}:${id}`;
-                  return (
-                    <article key={id} className="aw-action-card">
-                      <p className="aw-action-caption">{action.caption}</p>
-                      <div className="aw-action-meta">
-                        <span>{timestamp(action.start_ms)} – {timestamp(action.end_ms)}</span>
-                        {action.track_id ? <Pill tone="gray">Người {action.track_id}</Pill> : null}
-                        {onSeek ? (
-                          <button type="button" className="inline-retry-btn" onClick={() => onSeek(action.start_ms)}>
-                            <Play size={13} aria-hidden="true" /> Đến đoạn này
-                          </button>
-                        ) : null}
-                      </div>
-                      {action.images.length > 0 ? (
-                        <details
-                          className="aw-evidence-toggle"
-                          onToggle={(event) => {
-                            const open = event.currentTarget.open;
-                            setOpenImages((state) => ({ ...state, [imageKey]: open }));
-                          }}
-                        >
-                          <summary>
-                            <ImageIcon size={15} aria-hidden="true" /> Ảnh minh chứng ({action.images.length})
-                          </summary>
-                          {openImages[imageKey] ? (
-                            <EvidenceList sessionId={sessionId} images={action.images} onPreview={setPreviewImage} />
-                          ) : null}
-                        </details>
-                      ) : null}
-                    </article>
-                  );
-                })}
+        <>
+          {viewMode === 'actions' ? (
+            <div className="aw-action-list aw-action-feed">
+              {pagedActions.map((action) => renderActionCard(action, 'feed'))}
+            </div>
+          ) : (
+            <div className="aw-window-list">
+              {pagedWindows.map(({ item, matches }) => (
+                <details key={item.id} className="aw-window" open={Boolean(query) && pagedWindows.length <= 5}>
+                  <summary className="aw-window-summary">
+                    <strong>{timestamp(item.start_ms, forceHours)} – {timestamp(item.end_ms, forceHours)}</strong>
+                    <Pill tone={item.status === 'NO_MATCH' || matches.length === 0 ? 'gray' : 'blue'}>
+                      {item.status === 'NO_MATCH' ? 'Không có hành động' : `${matches.length} hành động`}
+                    </Pill>
+                  </summary>
+                  <div className="aw-action-list">
+                    {matches.length === 0 ? (
+                      <p className="muted aw-empty-window">Không phát hiện hành động nổi bật trong khoảng thời gian này.</p>
+                    ) : matches.map((id) => {
+                      const action = actions[id];
+                      return action ? renderActionCard(action, item.id) : null;
+                    })}
+                  </div>
+                </details>
+              ))}
+            </div>
+          )}
+
+          {totalPages > 1 ? (
+            <nav className="aw-pagination" aria-label="Phân trang kết quả phân tích">
+              <span className="aw-pagination-info">
+                Hiển thị {pageStart + 1}–{Math.min(pageStart + PAGE_SIZE, totalItems)} / {totalItems}{' '}
+                {viewMode === 'actions' ? 'hành động' : 'cụm'} · Trang {safePage}/{totalPages}
+              </span>
+              <div className="aw-pagination-actions">
+                <Button
+                  icon={ChevronLeft}
+                  variant="secondary"
+                  disabled={safePage <= 1}
+                  onClick={() => setPage((current) => Math.max(1, current - 1))}
+                >
+                  Trang trước
+                </Button>
+                <Button
+                  icon={ChevronRight}
+                  variant="secondary"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+                >
+                  Trang sau
+                </Button>
               </div>
-            </details>
-          ))}
-        </div>
+            </nav>
+          ) : null}
+        </>
       )}
       {previewImage ? <EvidenceLightbox image={previewImage} onClose={() => setPreviewImage(null)} /> : null}
     </section>
   );
 }
 
-function EvidenceList({ sessionId, images, onPreview }: {
+function EvidenceList({ sessionId, images, forceHours, onPreview }: {
   sessionId: string;
   images: Array<{ id: string; timestamp_ms: number }>;
+  forceHours: boolean;
   onPreview: (image: PreviewImage) => void;
 }) {
   return (
     <div className="evidence-grid">
       {images.map((image) => (
-        <Evidence key={image.id} sessionId={sessionId} id={image.id} at={image.timestamp_ms} onPreview={onPreview} />
+        <Evidence
+          key={image.id}
+          sessionId={sessionId}
+          id={image.id}
+          at={image.timestamp_ms}
+          forceHours={forceHours}
+          onPreview={onPreview}
+        />
       ))}
     </div>
   );

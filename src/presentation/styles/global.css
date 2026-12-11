@@ -2983,3 +2983,129 @@ select,
   border-radius: 8px;
   transition: width 0.16s ease;
 }
+
+.aw-controls-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+
+.aw-view-tabs {
+  margin: 0;
+}
+
+.aw-view-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.aw-toggle-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.aw-toggle-check input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--blue);
+}
+
+.aw-jump-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.aw-jump-box input {
+  width: 136px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid #b9d7ff;
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--text);
+}
+
+.aw-bucket-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-height: 120px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.aw-bucket-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: #ffffff;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.aw-bucket-chip b {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--blue-soft);
+  color: var(--blue-dark);
+  font-size: 12px;
+}
+
+.aw-bucket-chip.active {
+  border-color: var(--blue);
+  background: var(--blue);
+  color: #ffffff;
+}
+
+.aw-bucket-chip.active b {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.aw-action-feed {
+  padding: 0;
+  border-top: 0;
+}
+
+.aw-action-meta > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.aw-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.aw-pagination-info {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.aw-pagination-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
