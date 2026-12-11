@@ -11,6 +11,7 @@ export interface VideoJob {
   total_bytes: number;
   uploaded_bytes: number;
   duration_ms: number | null;
+  target_actions?: string[] | null;
   progress_ms: number;
   error: string | null;
   can_retry: boolean;
@@ -23,6 +24,8 @@ interface Action {
   start_ms: number;
   end_ms: number;
   track_id: string | null;
+  action_label?: string | null;
+  action_conf?: number | null;
   images: Array<{ id: string; timestamp_ms: number }>;
 }
 
@@ -30,6 +33,7 @@ export interface AnalysisResults {
   job: VideoJob | null;
   items: Array<{ id: string; start_ms: number; end_ms: number; status: string; action_ids: string[] }>;
   actions: Record<string, Action>;
+  provisional?: Array<{ id: string; at_ms: number; caption: string; track_id: string | null }>;
 }
 
 export const analysisResults = (sessionId: string, signal?: AbortSignal) =>
@@ -38,12 +42,16 @@ export const analysisResults = (sessionId: string, signal?: AbortSignal) =>
 export const evidenceImage = (sessionId: string, imageId: string, signal: AbortSignal) =>
   http.requestBlob(`/api/v1/sessions/${encodeURIComponent(sessionId)}/evidence/${encodeURIComponent(imageId)}`, { signal });
 
+export const listVideoActions = (signal?: AbortSignal) =>
+  http.request<{ items: Array<{ id: string; name: string }> }>('/api/v1/video-actions', { signal });
+
 export async function uploadVideo(
   file: File, modelId: string, signal: AbortSignal, onProgress: (job: VideoJob) => void,
-  existingJob?: VideoJob,
+  existingJob?: VideoJob, targetActions?: string[],
 ) {
   let job = existingJob ?? await http.request<VideoJob>('/api/v1/video-jobs', {
-    method: 'POST', signal, body: JSON.stringify({ model_id: modelId, total_bytes: file.size }),
+    method: 'POST', signal, body: JSON.stringify({ model_id: modelId, total_bytes: file.size,
+      ...(modelId === 'causal_edge_live' ? { target_actions: targetActions ?? [] } : {}) }),
   });
   if (job.status !== 'UPLOADING' || job.total_bytes !== file.size) {
     throw new Error('Tệp đã chọn không khớp với phiên tải lên.');
