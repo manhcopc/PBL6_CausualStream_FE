@@ -22,6 +22,7 @@ const statusTone: Record<VideoJob['status'], 'blue' | 'amber' | 'green' | 'red'>
 
 export function useAnalysisWindows(sessionId: string | undefined, watch = false) {
   const [results, setResults] = useState<AnalysisResults | null>(null);
+  const [resultsSessionId, setResultsSessionId] = useState<string>();
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [reloadCount, setReloadCount] = useState(0);
@@ -40,6 +41,7 @@ export function useAnalysisWindows(sessionId: string | undefined, watch = false)
     setError('');
     if (!sessionId) {
       setResults(null);
+      setResultsSessionId(undefined);
       setIsLoading(false);
       return;
     }
@@ -53,6 +55,7 @@ export function useAnalysisWindows(sessionId: string | undefined, watch = false)
         const snapshot = await analysisResults(sessionId, controller.signal);
         if (controller.signal.aborted) return;
         setResults(snapshot);
+        setResultsSessionId(sessionId);
         setError('');
         if (snapshot.job?.status === 'COMPLETED' || snapshot.job?.status === 'FAILED') {
           again = false;
@@ -77,7 +80,7 @@ export function useAnalysisWindows(sessionId: string | undefined, watch = false)
     };
   }, [sessionId, watch, forceWatch, reloadCount]);
 
-  return { results, error, isLoading, reload };
+  return { results: resultsSessionId === sessionId ? results : null, error, isLoading, reload };
 }
 
 function timestamp(ms: number) {

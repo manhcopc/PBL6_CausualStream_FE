@@ -40,10 +40,14 @@ export const evidenceImage = (sessionId: string, imageId: string, signal: AbortS
 
 export async function uploadVideo(
   file: File, modelId: string, signal: AbortSignal, onProgress: (job: VideoJob) => void,
+  existingJob?: VideoJob,
 ) {
-  let job = await http.request<VideoJob>('/api/v1/video-jobs', {
+  let job = existingJob ?? await http.request<VideoJob>('/api/v1/video-jobs', {
     method: 'POST', signal, body: JSON.stringify({ model_id: modelId, total_bytes: file.size }),
   });
+  if (job.status !== 'UPLOADING' || job.total_bytes !== file.size) {
+    throw new Error('Tệp đã chọn không khớp với phiên tải lên.');
+  }
   onProgress(job);
   const path = `/api/v1/video-jobs/${encodeURIComponent(job.id)}`;
   while (job.uploaded_bytes < file.size) {
@@ -63,8 +67,14 @@ export async function uploadVideo(
     if (job.uploaded_bytes <= offset) throw new Error('Backend chưa ghi nhận phần video vừa gửi.');
     onProgress(job);
   }
-  return http.request<VideoJob>(`${path}/queue`, { method: 'POST', signal });
+  return job;
 }
+
+export const getVideoJob = (id: string, signal?: AbortSignal) =>
+  http.request<VideoJob>(`/api/v1/video-jobs/${encodeURIComponent(id)}`, { signal });
+
+export const queueVideoJob = (id: string) =>
+  http.request<VideoJob>(`/api/v1/video-jobs/${encodeURIComponent(id)}/queue`, { method: 'POST' });
 
 export const retryVideo = (id: string) =>
   http.request<VideoJob>(`/api/v1/video-jobs/${encodeURIComponent(id)}/retry`, { method: 'POST' });
