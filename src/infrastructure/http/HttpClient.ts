@@ -25,6 +25,17 @@ export class HttpClient {
   ) {}
 
   public async request<T>(path: string, init: RequestInit = {}, timeoutMs = this.timeoutMs): Promise<T> {
+    return this.fetchPayload<T>(path, init, timeoutMs, (response) => this.parseBody(response));
+  }
+
+  public requestBlob(path: string, init: RequestInit = {}): Promise<Blob> {
+    return this.fetchPayload(path, init, this.timeoutMs, (response) => response.blob());
+  }
+
+  private async fetchPayload<T>(
+    path: string, init: RequestInit, timeoutMs: number,
+    read: (response: Response) => Promise<unknown>,
+  ): Promise<T> {
     const timeoutController = new AbortController();
     const timeoutId = window.setTimeout(() => timeoutController.abort(), timeoutMs);
     const signal = init.signal
@@ -43,7 +54,7 @@ export class HttpClient {
         headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}),
           ...(csrf ? { 'X-CSRF-Token': csrf } : {}), ...init.headers },
       });
-      const payload = await this.parseBody(response);
+      const payload = response.ok ? await read(response) : await this.parseBody(response);
       if (!response.ok) {
         if (local && response.status === 401) window.dispatchEvent(new Event('causalstream:auth-expired'));
         const envelope = payload as ErrorEnvelope;

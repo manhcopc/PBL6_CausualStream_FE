@@ -209,7 +209,7 @@ export function HistoryPage() {
               </div>
             </Card>
           </div>
-          <SessionDetails session={selectedSession} events={events} />
+          <SessionDetails session={selectedSession} events={events} onRetry={refresh} />
         </div>
       )}
     </PageShell>

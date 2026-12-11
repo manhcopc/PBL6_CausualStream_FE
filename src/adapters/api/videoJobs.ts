@@ -1,0 +1,70 @@
+import { appConfig } from '@/infrastructure/config/appConfig';
+import { ApiError, HttpClient } from '@/infrastructure/http/HttpClient';
+
+const http = new HttpClient(appConfig.apiBaseUrl, appConfig.requestTimeoutMs);
+const CHUNK_SIZE = 8 * 1024 * 1024;
+
+export interface VideoJob {
+  id: string;
+  session_id: string;
+  status: 'UPLOADING' | 'QUEUED' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
+  total_bytes: number;
+  uploaded_bytes: number;
+  duration_ms: number | null;
+  progress_ms: number;
+  error: string | null;
+  can_retry: boolean;
+  file_deleted_at: string | null;
+}
+
+interface Action {
+  id: string;
+  caption: string;
+  start_ms: number;
+  end_ms: number;
+  track_id: string | null;
+  images: Array<{ id: string; timestamp_ms: number }>;
+}
+
+export interface AnalysisResults {
+  job: VideoJob | null;
+  items: Array<{ id: string; start_ms: number; end_ms: number; status: string; action_ids: string[] }>;
+  actions: Record<string, Action>;
+}
+
+export const analysisResults = (sessionId: string, signal?: AbortSignal) =>
+  http.request<AnalysisResults>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/analysis-windows`, { signal });
+
+export const evidenceImage = (sessionId: string, imageId: string, signal: AbortSignal) =>
+  http.requestBlob(`/api/v1/sessions/${encodeURIComponent(sessionId)}/evidence/${encodeURIComponent(imageId)}`, { signal });
+
+export async function uploadVideo(
+  file: File, modelId: string, signal: AbortSignal, onProgress: (job: VideoJob) => void,
+) {
+  let job = await http.request<VideoJob>('/api/v1/video-jobs', {
+    method: 'POST', signal, body: JSON.stringify({ model_id: modelId, total_bytes: file.size }),
+  });
+  onProgress(job);
+  const path = `/api/v1/video-jobs/${encodeURIComponent(job.id)}`;
+  while (job.uploaded_bytes < file.size) {
+    const offset = job.uploaded_bytes;
+    const chunk = file.slice(offset, offset + CHUNK_SIZE);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        job = await http.request<VideoJob>(`${path}/chunk?offset=${offset}`, {
+          method: 'PUT', signal, body: chunk, headers: { 'Content-Type': 'application/octet-stream' },
+        }, 120_000);
+        break;
+      } catch (error) {
+        if (signal.aborted || attempt >= 2 || !(error instanceof ApiError) ||
+            (error.status !== 0 && error.status < 500)) throw error;
+      }
+    }
+    if (job.uploaded_bytes <= offset) throw new Error('Backend chưa ghi nhận phần video vừa gửi.');
+    onProgress(job);
+  }
+  return http.request<VideoJob>(`${path}/queue`, { method: 'POST', signal });
+}
+
+export const retryVideo = (id: string) =>
+  http.request<VideoJob>(`/api/v1/video-jobs/${encodeURIComponent(id)}/retry`, { method: 'POST' });
