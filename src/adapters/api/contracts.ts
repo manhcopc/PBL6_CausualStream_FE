@@ -128,6 +128,15 @@ export interface StreamNoEventDto {
   caption_status?: 'unknown' | null;
 }
 
+export type RosterStatus = 'visible' | 'occluded' | 'left';
+
+export interface RosterEntryDto {
+  track_id: string;
+  status: RosterStatus;
+  first_seen_ms: number;
+  last_seen_ms: number;
+}
+
 export interface DetectedPersonDto {
   track_id: string;
   generation: number;
@@ -139,6 +148,8 @@ export interface DetectedPersonDto {
   carry?: string[];
   caption?: string | null;
   clarity?: string | null;
+  first_seen_ms?: number | null;
+  reacquired?: boolean;
 }
 
 export interface StreamObservationDto {
@@ -149,6 +160,7 @@ export interface StreamObservationDto {
   persons: DetectedPersonDto[];
   number_of_persons_detected: number;
   caption: StreamCaptionDto | null;
+  roster?: RosterEntryDto[];
 }
 
 export interface StreamAnalysisEventDto {

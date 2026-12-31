@@ -34,6 +34,7 @@ const fields: Record<string, Array<[string, string]>> = {
   scene_caption: [['source', 'Nguồn mô tả']],
   action_event: [
     ['track_id', 'Người'], ['action', 'Hành động'], ['action_conf', 'Độ tin cậy'],
+    ['stage', 'Giai đoạn'], ['live_action', 'Hành động lúc live'], ['changed', 'Đã sửa so với live'],
     ['role', 'Tương tác'], ['carry', 'Vật mang theo'], ['zone', 'Vị trí'],
     ['faithful', 'Đã đối chiếu dữ liệu'],
   ],
@@ -48,7 +49,12 @@ const display = (key: string, value: unknown): string => {
     if (key.endsWith('_sec')) return `${value} giây`;
     return String(value);
   }
-  return typeof value === 'string' ? value : JSON.stringify(value);
+  if (typeof value === 'string') {
+    if (key === 'stage' && value === 'reviewed') return 'Kết quả chính thức';
+    if ((key === 'live_action' || key === 'action') && value.trim().toLowerCase() === 'unknown') return 'chưa rõ';
+    return value;
+  }
+  return JSON.stringify(value);
 };
 
 export function AnalysisEventDetails({ event, compact = false }: { event: PredictionEvent; compact?: boolean }) {

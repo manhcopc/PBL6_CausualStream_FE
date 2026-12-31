@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Activity, ArrowRight, Box, Camera, Clock3, Layers, Monitor, Pause, Play,
-  RefreshCw, RotateCcw, Search, Sparkles, Square, Users,
+  RefreshCw, RotateCcw, Sparkles, Square, Users,
 } from 'lucide-react';
 import {
   Button,
@@ -17,25 +17,21 @@ import {
 import { AnalysisEventDetails } from '@/presentation/components/AnalysisEventDetails';
 import { AnalysisWindows, useAnalysisWindows } from '@/presentation/features/video/AnalysisWindows';
 import { useLiveSession } from './hooks/useLiveSession';
+import { LiveEventFeed } from './LiveEventFeed';
 import { LiveMetricsPanel } from './LiveMetricsPanel';
 import { PersonOverlay } from './PersonOverlay';
+import { PersonRoster } from './PersonRoster';
 import { ModelPicker } from './ModelPicker';
 import { EdgeActionPicker } from './EdgeActionPicker';
+import {
+  collectTrackOptions,
+  filterLiveFeedEvents,
+  latestLiveCaptionsByPerson,
+  latestLivePrediction,
+  LIVE_REFERENCE_LABEL,
+  sessionHasReviewLane,
+} from './reviewLabels';
 import { youtubeVideoId } from './youtube';
-
-const FEED_PAGE_SIZE = 20;
-
-const decisionTone = (decision: 'WAIT' | 'SPEAK' | 'UPDATE'): 'green' | 'blue' | 'gray' => {
-  if (decision === 'SPEAK') return 'green';
-  if (decision === 'UPDATE') return 'blue';
-  return 'gray';
-};
-
-const decisionText = (decision: 'WAIT' | 'SPEAK' | 'UPDATE'): string => {
-  if (decision === 'SPEAK') return 'Phát mô tả';
-  if (decision === 'UPDATE') return 'Cập nhật';
-  return 'Đang quan sát';
-};
 
 export function LiveAnalysisPage() {
   const {
@@ -65,47 +61,24 @@ export function LiveAnalysisPage() {
     status === 'running' || status === 'paused',
   );
 
-  const current = history[history.length - 1];
-  const latestCaptionByPerson = new Map<string, (typeof history)[number]>();
-  for (const event of history) {
-    if (event.subjectTrackId != null) {
-      latestCaptionByPerson.set(`${event.subjectTrackId}:${event.subjectGeneration ?? 0}`, event);
-    }
-  }
+  const roster = session?.mode === 'LIVE' ? observation?.roster : undefined;
+  const hasReviewLane = sessionHasReviewLane(session);
+  const feedHistory = useMemo(() => filterLiveFeedEvents(history), [history]);
+  const current = useMemo(() => latestLivePrediction(history), [history]);
+  const latestCaptionByPerson = useMemo(() => latestLiveCaptionsByPerson(history), [history]);
   const locked = isConnecting || status === 'running' || status === 'paused';
-
-  const trackOptions = useMemo(() => {
-    const ids = new Set<string>();
-    for (const event of history) {
-      if (event.subjectTrackId) ids.add(event.subjectTrackId);
-    }
-    return [...ids];
-  }, [history]);
-
-  const normalizedQuery = feedQuery.trim().toLocaleLowerCase('vi');
-  const filteredFeed = useMemo(() => {
-    const newestFirst = [...history].reverse();
-    return newestFirst.filter((event) => {
-      if (trackFilter !== 'ALL' && event.subjectTrackId !== trackFilter) return false;
-      if (!normalizedQuery) return true;
-      return `${event.message} ${event.action} ${event.subjectTrackId ?? ''} ${event.timestamp}`
-        .toLocaleLowerCase('vi')
-        .includes(normalizedQuery);
-    });
-  }, [history, normalizedQuery, trackFilter]);
-
-  const totalFeedPages = Math.max(1, Math.ceil(filteredFeed.length / FEED_PAGE_SIZE));
-  const safeFeedPage = Math.min(feedPage, totalFeedPages);
-  const pagedFeed = useMemo(
-    () => filteredFeed.slice((safeFeedPage - 1) * FEED_PAGE_SIZE, safeFeedPage * FEED_PAGE_SIZE),
-    [filteredFeed, safeFeedPage],
-  );
-  const hasFeedFilter = Boolean(normalizedQuery) || trackFilter !== 'ALL';
+  const trackOptions = useMemo(() => collectTrackOptions(feedHistory, roster), [feedHistory, roster]);
+  const selectedTrackId = trackFilter === 'ALL' ? null : trackFilter;
+  const hasFeedFilter = Boolean(feedQuery.trim()) || trackFilter !== 'ALL';
   const showSegments = Boolean(
-    history.some((event) => event.segmentStatus)
+    feedHistory.some((event) => event.segmentStatus)
     || (status === 'running' && session?.modelVersion.startsWith('openai:')),
   );
   const windowCount = analysisResults?.items.length ?? 0;
+
+  useEffect(() => {
+    setTrackFilter('ALL');
+  }, [session?.id]);
 
   useEffect(() => {
     setFeedPage(1);
@@ -113,10 +86,10 @@ export function LiveAnalysisPage() {
 
   // Refresh 15-second analysis windows once more after a session stops so closed windows appear immediately.
   useEffect(() => {
-    if (status === 'stopped' && session?.mode === 'LIVE') {
+    if ((status === 'stopped' || session?.status === 'COMPLETED') && session?.mode === 'LIVE') {
       reloadAnalysis(false);
     }
-  }, [status, session?.id, session?.mode, reloadAnalysis]);
+  }, [status, session?.id, session?.mode, session?.status, reloadAnalysis]);
 
   useEffect(() => () => stream?.getTracks().forEach((track) => track.stop()), [stream]);
   useEffect(() => {
@@ -331,7 +304,7 @@ export function LiveAnalysisPage() {
             </span>
             <span className="live-strip-item">
               <Activity size={15} aria-hidden="true" />
-              <strong>{history.length} sự kiện</strong>
+              <strong>{feedHistory.length} sự kiện</strong>
             </span>
             <span className="live-strip-item">
               <Box size={15} aria-hidden="true" />
@@ -344,7 +317,11 @@ export function LiveAnalysisPage() {
             ) : null}
           </div>
 
-          <PredictionPanel event={current} status={status}>
+          <PredictionPanel
+            event={current}
+            status={status}
+            referenceLabel={hasReviewLane ? LIVE_REFERENCE_LABEL : undefined}
+          >
             {current?.eventType ? <AnalysisEventDetails event={current} /> : null}
             {session?.mode === 'LIVE' && observation ? (
               <div className="person-caption-list">
@@ -370,9 +347,15 @@ export function LiveAnalysisPage() {
             ) : null}
           </PredictionPanel>
 
+          <PersonRoster
+            roster={roster}
+            selectedTrackId={selectedTrackId}
+            onSelectTrack={(id) => setTrackFilter(id ?? 'ALL')}
+          />
+
           {showSegments ? (
             <Timeline
-              events={history}
+              events={feedHistory}
               activeId={current?.id}
               showPending={status === 'running' && session?.modelVersion.startsWith('openai:')}
             />
@@ -397,7 +380,7 @@ export function LiveAnalysisPage() {
                   className={resultsTab === 'events' ? 'active' : ''}
                   onClick={() => setResultsTab('events')}
                 >
-                  <Clock3 size={15} aria-hidden="true" /> Dòng sự kiện ({history.length})
+                  <Clock3 size={15} aria-hidden="true" /> Dòng sự kiện ({feedHistory.length})
                 </button>
               </div>
               {resultsTab === 'windows' && session ? (
@@ -439,6 +422,8 @@ export function LiveAnalysisPage() {
                     key={session.id}
                     sessionId={session.id}
                     results={analysisResults}
+                    trackId={selectedTrackId}
+                    reviewLane={hasReviewLane}
                   />
                 ) : session ? (
                   <div className="empty-cta-box compact-empty">
@@ -459,84 +444,19 @@ export function LiveAnalysisPage() {
                 )}
               </div>
             ) : (
-              <>
-                {history.length > 0 ? (
-                  <div className="live-feed-toolbar">
-                    <label className="search-box live-feed-search">
-                      <Search size={16} aria-hidden="true" />
-                      <input
-                        type="search"
-                        aria-label="Tìm trong dòng sự kiện trực tiếp"
-                        placeholder="Tìm mô tả, hành động hoặc mã người..."
-                        value={feedQuery}
-                        onChange={(event) => setFeedQuery(event.target.value)}
-                      />
-                    </label>
-                    {trackOptions.length > 1 ? (
-                      <select
-                        aria-label="Lọc theo người"
-                        value={trackFilter}
-                        onChange={(event) => setTrackFilter(event.target.value)}
-                      >
-                        <option value="ALL">Tất cả người ({trackOptions.length})</option>
-                        {trackOptions.map((id) => (
-                          <option key={id} value={id}>Người {id}</option>
-                        ))}
-                      </select>
-                    ) : null}
-                  </div>
-                ) : null}
-
-                <div className="live-feed-scroll">
-                  {pagedFeed.length > 0 ? (
-                    <div className="live-feed-list">
-                      {pagedFeed.map((event) => (
-                        <article
-                          key={event.id}
-                          className={`live-feed-item ${event.id === current?.id ? 'is-latest' : ''}`}
-                        >
-                          <p className="live-feed-caption">{event.message}</p>
-                          <div className="live-feed-meta">
-                            <span><Clock3 size={13} aria-hidden="true" /> {event.timestamp}</span>
-                            <Pill tone={decisionTone(event.decision)}>{decisionText(event.decision)}</Pill>
-                            {event.subjectTrackId ? <Pill tone="gray">Người {event.subjectTrackId}</Pill> : null}
-                            {event.inferenceMs != null ? <small>{event.inferenceMs} ms</small> : null}
-                          </div>
-                          {event.eventType ? <AnalysisEventDetails event={event} compact /> : null}
-                        </article>
-                      ))}
-                    </div>
-                  ) : history.length > 0 ? (
-                    <div className="empty-cta-box compact-empty">
-                      <strong>Không có sự kiện khớp bộ lọc</strong>
-                      <p>Thử từ khóa khác hoặc xóa bộ lọc để xem toàn bộ dòng sự kiện.</p>
-                      <Button icon={RotateCcw} variant="secondary" onClick={() => { setFeedQuery(''); setTrackFilter('ALL'); }}>
-                        Xóa bộ lọc
-                      </Button>
-                    </div>
-                  ) : (
-                    <div className="empty-cta-box compact-empty">
-                      <Activity size={30} aria-hidden="true" />
-                      <strong>Chưa có sự kiện trực tiếp</strong>
-                      <p>Chọn mô hình, bật nguồn hình ảnh ở cột bên trái rồi bấm “Bắt đầu”. Mô tả mới nhất sẽ hiển thị liên tục tại đây.</p>
-                    </div>
-                  )}
-                </div>
-
-                {totalFeedPages > 1 ? (
-                  <div className="aw-pagination">
-                    <span>Trang {safeFeedPage} / {totalFeedPages} · {filteredFeed.length} sự kiện</span>
-                    <div className="aw-pagination-actions">
-                      <Button variant="secondary" disabled={safeFeedPage <= 1} onClick={() => setFeedPage((p) => Math.max(1, p - 1))}>
-                        Trang trước
-                      </Button>
-                      <Button variant="secondary" disabled={safeFeedPage >= totalFeedPages} onClick={() => setFeedPage((p) => Math.min(totalFeedPages, p + 1))}>
-                        Trang sau
-                      </Button>
-                    </div>
-                  </div>
-                ) : null}
-              </>
+              <LiveEventFeed
+                events={feedHistory}
+                latestEventId={current?.id}
+                feedQuery={feedQuery}
+                onFeedQueryChange={setFeedQuery}
+                trackFilter={trackFilter}
+                onTrackFilterChange={setTrackFilter}
+                trackOptions={trackOptions}
+                hasRoster={Boolean(roster && roster.length > 0)}
+                reviewLane={hasReviewLane}
+                feedPage={feedPage}
+                onFeedPageChange={setFeedPage}
+              />
             )}
           </Card>
         </div>

@@ -49,7 +49,17 @@ export function CameraMock({
   );
 }
 
-export function PredictionPanel({ event, status, children }: { event?: PredictionEvent; status: SessionStatus; children?: ReactNode }) {
+export function PredictionPanel({
+  event,
+  status,
+  referenceLabel,
+  children,
+}: {
+  event?: PredictionEvent;
+  status: SessionStatus;
+  referenceLabel?: string;
+  children?: ReactNode;
+}) {
   const [copied, setCopied] = useState(false);
   const meta = statusMeta[status];
   const hasMessage = Boolean(event && event.message && event.message !== '-');
@@ -79,7 +89,12 @@ export function PredictionPanel({ event, status, children }: { event?: Predictio
       <CardTitle
         icon={Shield}
         title="Mô tả mới nhất"
-        action={<Pill tone={meta.tone}>{meta.label}</Pill>}
+        action={(
+          <div className="prediction-panel-badges">
+            {referenceLabel ? <Pill tone="amber">{referenceLabel}</Pill> : null}
+            <Pill tone={meta.tone}>{meta.label}</Pill>
+          </div>
+        )}
       />
       <div className="message-box">
         <div className="message-box-head">

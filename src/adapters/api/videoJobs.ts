@@ -18,13 +18,16 @@ export interface VideoJob {
   file_deleted_at: string | null;
 }
 
-interface Action {
+export type ReviewStatus = 'REVIEWED' | 'FAILED';
+
+export interface AnalysisAction {
   id: string;
   caption: string;
   start_ms: number;
   end_ms: number;
   track_id: string | null;
   action_label?: string | null;
+  live_action_label?: string | null;
   action_conf?: number | null;
   images: Array<{ id: string; timestamp_ms: number }>;
 }
@@ -42,8 +45,11 @@ export interface AnalysisResults {
       track_id: number;
       actions: Array<{ action: string; t_sec: number }>;
     }> | null;
+    review_status?: ReviewStatus | null;
+    review_text?: string | null;
+    review_changed?: number | null;
   }>;
-  actions: Record<string, Action>;
+  actions: Record<string, AnalysisAction>;
   provisional?: Array<{ id: string; at_ms: number; caption: string; track_id: string | null }>;
 }
 

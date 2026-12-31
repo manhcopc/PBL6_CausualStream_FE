@@ -7,6 +7,17 @@ import {
 } from 'lucide-react';
 import { analysisResults, evidenceImage, retryVideo, type AnalysisResults, type VideoJob } from '@/adapters/api/videoJobs';
 import { Button, Pill } from '@/presentation/components';
+import {
+  formatActionDiff,
+  formatActionLabel,
+  formatReviewChanged,
+  hasReviewData,
+  LIVE_REFERENCE_LABEL,
+  LIVE_REFERENCE_SUMMARY_LABEL,
+  OFFICIAL_RESULT_LABEL,
+  REVIEW_LANE_DISCLAIMER,
+  windowReviewBadge,
+} from '@/presentation/features/live/reviewLabels';
 
 const PAGE_SIZE = 20;
 const HOUR_MS = 60 * 60 * 1000;
@@ -317,17 +328,31 @@ function EvidenceLightbox({
   );
 }
 
-export function AnalysisWindows({ sessionId, results, currentTimeMs, activeActionId, onSeek, onRetry }: {
+export function AnalysisWindows({
+  sessionId,
+  results,
+  currentTimeMs,
+  activeActionId,
+  trackId,
+  reviewLane = false,
+  onSeek,
+  onRetry,
+}: {
   sessionId: string;
   results: AnalysisResults;
   currentTimeMs?: number;
   activeActionId?: string | null;
+  trackId?: string | null;
+  reviewLane?: boolean;
   onSeek?: (ms: number, actionId?: string) => void;
   onRetry?: (job: VideoJob) => void;
 }) {
   const { items, actions, job } = results;
   const provisional = job?.status === 'COMPLETED' ? [] : (results.provisional ?? []);
-  const [viewMode, setViewMode] = useState<'actions' | 'windows'>('actions');
+  const showReviewLane = useMemo(() => Boolean(reviewLane || hasReviewData(results)), [reviewLane, results]);
+  const [viewMode, setViewMode] = useState<'actions' | 'windows'>(
+    reviewLane && (items.length > 0 || Object.keys(actions).length === 0) ? 'windows' : 'actions',
+  );
   const [onlyMatches, setOnlyMatches] = useState(true);
   const [expandWindows, setExpandWindows] = useState(true);
   const [selectedBucket, setSelectedBucket] = useState<number | null>(null);
@@ -384,27 +409,38 @@ export function AnalysisWindows({ sessionId, results, currentTimeMs, activeActio
   }, [targetMs, selectedBucket, buckets]);
 
   const filteredActions = useMemo(() => uniqueActions.filter((action) => {
+    if (trackId && action.track_id !== trackId) return false;
     if (targetMs !== null && !contains(action, targetMs)) return false;
     if (timeScope && !overlaps(action, timeScope.start_ms, timeScope.end_ms)) return false;
     if (!query) return true;
     return [action.caption, action.track_id ?? ''].some((text) => text.toLocaleLowerCase('vi').includes(query));
-  }), [timeScope, targetMs, query, uniqueActions]);
+  }), [timeScope, targetMs, trackId, query, uniqueActions]);
 
   const filteredWindows = useMemo(() => items.flatMap((item) => {
     if (targetMs !== null && !contains(item, targetMs)) return [];
     if (timeScope && !overlaps(item, timeScope.start_ms, timeScope.end_ms)) return [];
-    const validIds = item.action_ids.filter((id) => actions[id] && (targetMs === null || contains(actions[id], targetMs)));
+    const validIds = item.action_ids.filter((id) => {
+      const action = actions[id];
+      if (!action) return false;
+      if (trackId && action.track_id !== trackId) return false;
+      if (targetMs !== null && !contains(action, targetMs)) return false;
+      return true;
+    });
     const matches = query
       ? validIds.filter((id) => {
           const action = actions[id];
           return [action.caption, action.track_id ?? ''].some((text) => text.toLocaleLowerCase('vi').includes(query));
         })
       : validIds;
-    const summaryMatches = Boolean(item.summary_text?.toLocaleLowerCase('vi').includes(query));
+    if (trackId && matches.length === 0) return [];
+    const summaryMatches = Boolean(
+      item.summary_text?.toLocaleLowerCase('vi').includes(query)
+      || item.review_text?.toLocaleLowerCase('vi').includes(query),
+    );
     if (query && !matches.length && !summaryMatches) return [];
-    if (onlyMatches && matches.length === 0 && !item.summary_text) return [];
+    if (onlyMatches && matches.length === 0 && !item.summary_text && !item.review_text) return [];
     return [{ item, matches }];
-  }), [actions, timeScope, items, onlyMatches, query, targetMs]);
+  }), [actions, timeScope, items, onlyMatches, query, targetMs, trackId]);
 
   const slideScope = previewWindow ?? timeScope;
   const evidenceSlides = useMemo<EvidenceSlide[]>(() => (
@@ -423,7 +459,7 @@ export function AnalysisWindows({ sessionId, results, currentTimeMs, activeActio
     setPage(1);
     setPreviewId(null);
     setPreviewWindow(null);
-  }, [viewMode, onlyMatches, selectedBucket, query, targetMs]);
+  }, [viewMode, onlyMatches, selectedBucket, query, targetMs, trackId]);
 
   const activeSlideIndex = previewId ? evidenceSlides.findIndex((slide) => slide.imageId === previewId) : -1;
   const totalItems = viewMode === 'actions' ? filteredActions.length : filteredWindows.length;
@@ -520,6 +556,7 @@ export function AnalysisWindows({ sessionId, results, currentTimeMs, activeActio
     const imageCount = images.length;
     const hasImages = Boolean(nearest);
     const isPlaying = allowHighlight && playingActionId === action.id;
+    const actionDiff = formatActionDiff(action.live_action_label, action.action_label);
     return (
       <article
         key={`${keyPrefix}:${action.id}`}
@@ -537,6 +574,7 @@ export function AnalysisWindows({ sessionId, results, currentTimeMs, activeActio
       >
         <div className="aw-action-body">
           <p className="aw-action-caption">{action.caption}</p>
+          {actionDiff ? <p className="aw-action-diff">{actionDiff}</p> : null}
           <div className="aw-action-meta">
             <span><Clock3 size={13} aria-hidden="true" /> {timestamp(start, forceHours)} – {timestamp(end, forceHours)}</span>
             {start > action.start_ms ? <Pill tone="gray">Tiếp diễn</Pill> : null}
@@ -587,6 +625,7 @@ export function AnalysisWindows({ sessionId, results, currentTimeMs, activeActio
 
   return (
     <section className="aw-panel" aria-label="Kết quả phân tích theo cửa sổ thời gian">
+      {reviewLane ? <p className="aw-review-note">{REVIEW_LANE_DISCLAIMER}</p> : null}
       {job ? (
         <div className="aw-status-card" role="status">
           <div className="aw-status-header">
@@ -727,6 +766,7 @@ export function AnalysisWindows({ sessionId, results, currentTimeMs, activeActio
               ) : null}
             </div>
           </div>
+          {trackId ? <div className="notice" role="status">Đang lọc theo người {trackId}</div> : null}
           {targetMs !== null ? <div className="notice" role="status">Đang lọc tại {timestamp(targetMs, forceHours)}</div> : null}
           {jumpNotice ? <div className="notice warning" role="alert">{jumpNotice}</div> : null}
 
@@ -766,7 +806,9 @@ export function AnalysisWindows({ sessionId, results, currentTimeMs, activeActio
       ) : totalItems === 0 ? (
         <div className="table-empty">
           <p>
-            {targetMs !== null
+            {trackId
+              ? `Không có hành động nào của người ${trackId} khớp bộ lọc hiện tại.`
+              : targetMs !== null
               ? 'Không có kết quả phù hợp tại mốc đã chọn.'
               : query
               ? `Không tìm thấy hành động nào khớp với từ khóa “${filter.trim()}”.`
@@ -796,43 +838,77 @@ export function AnalysisWindows({ sessionId, results, currentTimeMs, activeActio
               </div>
             ) : (
               <div className="aw-window-list">
-                {pagedWindows.map(({ item, matches }) => (
-                  <details
-                    key={`${item.id}:${expandWindows ? 'open' : 'closed'}`}
-                    className="aw-window"
-                    open={(matches.length > 0 || Boolean(item.summary_text)) &&
-                      (expandWindows || (Boolean(query) && pagedWindows.length <= 5))}
-                  >
-                    <summary className="aw-window-summary">
-                      <strong>{timestamp(item.start_ms, forceHours)} – {timestamp(item.end_ms, forceHours)}</strong>
-                      <Pill tone={matches.length === 0 && !item.summary_text ? 'gray' : 'blue'}>
-                        {matches.length > 0 ? `${matches.length} hành động` : item.summary_text ? 'Có tóm tắt' : 'Không có hành động'}
-                      </Pill>
-                    </summary>
-                    {item.summary_text ? (
-                      <div className="aw-scene-summary">
-                        <strong>Tóm tắt của Edge</strong>
-                        <p>{item.summary_text}</p>
-                        {(item.summary_people ?? []).flatMap((person) => person.actions.map((action, index) => (
-                          <span key={`${person.track_id}:${index}`}>
-                            Người E{person.track_id} · {action.action} · {timestamp(action.t_sec * 1000, forceHours)}
-                          </span>
-                        )))}
+                {pagedWindows.map(({ item, matches }) => {
+                  const hasSummary = Boolean(item.summary_text || item.review_text);
+                  const reviewBadge = showReviewLane ? windowReviewBadge(item.review_status) : null;
+                  const reviewChangedText = showReviewLane ? formatReviewChanged(item.review_changed) : null;
+                  return (
+                    <details
+                      key={`${item.id}:${expandWindows ? 'open' : 'closed'}`}
+                      className="aw-window"
+                      open={(matches.length > 0 || hasSummary) &&
+                        (expandWindows || (Boolean(query) && pagedWindows.length <= 5))}
+                    >
+                      <summary className="aw-window-summary">
+                        <strong>{timestamp(item.start_ms, forceHours)} – {timestamp(item.end_ms, forceHours)}</strong>
+                        <div className="aw-window-badges">
+                          {reviewBadge ? <Pill tone={reviewBadge.tone}>{reviewBadge.label}</Pill> : null}
+                          <Pill tone={matches.length === 0 && !hasSummary ? 'gray' : 'blue'}>
+                            {matches.length > 0 ? `${matches.length} hành động` : hasSummary ? 'Có tóm tắt' : 'Không có hành động'}
+                          </Pill>
+                        </div>
+                      </summary>
+                      {showReviewLane ? (
+                        <>
+                          {item.review_text || reviewChangedText ? (
+                            <div className="aw-scene-summary aw-review-official">
+                              <div className="aw-review-heading">
+                                <strong>{OFFICIAL_RESULT_LABEL}</strong>
+                                {reviewChangedText ? <Pill tone="blue">{reviewChangedText}</Pill> : null}
+                              </div>
+                              {item.review_text ? <p>{item.review_text}</p> : null}
+                            </div>
+                          ) : null}
+                          {item.summary_text ? (
+                            <div className="aw-scene-summary aw-review-reference">
+                              <div className="aw-review-heading">
+                                <strong>{LIVE_REFERENCE_SUMMARY_LABEL}</strong>
+                                <Pill tone="amber">{LIVE_REFERENCE_LABEL}</Pill>
+                              </div>
+                              <p>{item.summary_text}</p>
+                              {(item.summary_people ?? []).flatMap((person) => person.actions.map((action, index) => (
+                                <span key={`${person.track_id}:${index}`}>
+                                  Người E{person.track_id} · {formatActionLabel(action.action)} · {timestamp(action.t_sec * 1000, forceHours)}
+                                </span>
+                              )))}
+                            </div>
+                          ) : null}
+                        </>
+                      ) : item.summary_text ? (
+                        <div className="aw-scene-summary">
+                          <strong>Tóm tắt của Edge</strong>
+                          <p>{item.summary_text}</p>
+                          {(item.summary_people ?? []).flatMap((person) => person.actions.map((action, index) => (
+                            <span key={`${person.track_id}:${index}`}>
+                              Người E{person.track_id} · {action.action} · {timestamp(action.t_sec * 1000, forceHours)}
+                            </span>
+                          )))}
+                        </div>
+                      ) : null}
+                      <div className="aw-action-list">
+                        {matches.length === 0 ? (
+                          <p className="muted aw-empty-window">Không phát hiện hành động nổi bật trong khoảng thời gian này.</p>
+                        ) : matches.map((id) => {
+                          const action = actions[id];
+                          const inWindow = currentTimeMs !== undefined
+                            && currentTimeMs >= item.start_ms
+                            && currentTimeMs < item.end_ms;
+                          return action ? renderActionCard(action, item.id, inWindow, item) : null;
+                        })}
                       </div>
-                    ) : null}
-                    <div className="aw-action-list">
-                      {matches.length === 0 ? (
-                        <p className="muted aw-empty-window">Không phát hiện hành động nổi bật trong khoảng thời gian này.</p>
-                      ) : matches.map((id) => {
-                        const action = actions[id];
-                        const inWindow = currentTimeMs !== undefined
-                          && currentTimeMs >= item.start_ms
-                          && currentTimeMs < item.end_ms;
-                        return action ? renderActionCard(action, item.id, inWindow, item) : null;
-                      })}
-                    </div>
-                  </details>
-                ))}
+                    </details>
+                  );
+                })}
               </div>
             )}
           </div>
